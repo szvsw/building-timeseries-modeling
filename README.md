@@ -42,6 +42,12 @@ uv run --locked --extra schedules pytest -q tests/test_public_inference.py
 
 The `schedules` extra adds Numba for household schedule generation. The development environment selects CPU PyTorch on Windows and Linux x86-64. Projects using the library can choose their own compatible PyTorch build.
 
+## Research and citation
+
+The models and training recipe accompany the following manuscript.
+
+Samuel Wolk and Christoph Reinhart. *Neural network surrogates for hourly energy use and indoor temperature across the U.S. housing stock under current and future climates.* Preprint forthcoming.
+
 ## Attribution
 
 The original code is available under the [MIT license](LICENSE). See the upstream notices for [ResStock](src/building_timeseries_modeling/resstock/UPSTREAM_LICENSE.md), [schedules](src/building_timeseries_modeling/resstock/schedules/UPSTREAM_LICENSE.md) and [equipment sizing](src/building_timeseries_modeling/resstock/sizing/UPSTREAM_LICENSE.md). The [test fixture notes](tests/fixtures/single_building_year/README.md) describe the single simulated dwelling used to check preparation and prediction.
