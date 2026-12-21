@@ -1,0 +1,205 @@
+{
+  "commit": "dfb702d505b9826ce4f0061073464c42ce9bbc5a",
+  "files": [
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/README.md",
+      "git_blob": "b3aa4defa713df111807156e045be3b9c692aa9c"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/clothes_dryer_consumption_dist.csv",
+      "git_blob": "5a9d15bf277a79ec158b2a0c2311381336a098f0"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/clothes_dryer_duration_dist.csv",
+      "git_blob": "93171a8c6dce32800e43e5d9e0976cce34244b46"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/clothes_washer_consumption_dist.csv",
+      "git_blob": "40dc6fb0426b9a352e79dbe02811415c41a6beac"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/clothes_washer_duration_dist.csv",
+      "git_blob": "d82046d52f341edc04aa041c3d7714b5093845a6"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/constants.rb",
+      "git_blob": "36731789d69f429419d9f2a43e3cd7a2308493cc"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/cooking_consumption_dist.csv",
+      "git_blob": "6dd4bd9671d7a2172c98156d88e97635c8c42cb2"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/cooking_duration_dist.csv",
+      "git_blob": "e8c05b7a072b8c89484460ed9eb9fe2c410734f9"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/dishwasher_consumption_dist.csv",
+      "git_blob": "231559fbae242a8be63c311bb81483f09eb5a57d"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/dishwasher_duration_dist.csv",
+      "git_blob": "ea1de910a87459116de329c1ca527f39999d5419"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/hot_water_clothes_washer_cluster_size_probability.csv",
+      "git_blob": "5c32d9cd520de6dceb289035898e34f6ddf7adc8"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/hot_water_clothes_washer_event_duration_probability.csv",
+      "git_blob": "0809b5ca3e30e7082a22282fa64409c1a578d99a"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/hot_water_dishwasher_cluster_size_probability.csv",
+      "git_blob": "7b933d1619d6f2dfed3de1c6bf79d4350ba504b9"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/hot_water_dishwasher_event_duration_probability.csv",
+      "git_blob": "210150fd4bda4d74f28ff2c1af49ee97b48d4a41"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/schedules.csv",
+      "git_blob": "b08935dcd5f4f7c5164527bac65ea9def668e1a8"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/schedules.rb",
+      "git_blob": "231e0506f27d00805d467030e3fe3ec28a1ac999"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/shower_cluster_size_probability.csv",
+      "git_blob": "4fb36b2b047418206e5e69aeb0c6e3738d920e45"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/shower_event_duration_probability.csv",
+      "git_blob": "860acf7a5d7cded0f92c5a0ce12c633bd7b4ed68"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekday/duration_probability/cooking_evening_duration_probability.csv",
+      "git_blob": "be3d7d0779c2204abe2a6c1f30a1db4277b99a20"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekday/duration_probability/cooking_midday_duration_probability.csv",
+      "git_blob": "fc7702e1a9ed6c848cca15f891fae03a0b1f4a92"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekday/duration_probability/cooking_morning_duration_probability.csv",
+      "git_blob": "802562157c530d7c2951fdf1103ae78774358b8f"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekday/duration_probability/dishwashing_evening_duration_probability.csv",
+      "git_blob": "c65771b2876564b7ba2c0a2347769d7d555893d6"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekday/duration_probability/dishwashing_midday_duration_probability.csv",
+      "git_blob": "3944585ad88024f1eb58314d745815ddea44ce19"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekday/duration_probability/dishwashing_morning_duration_probability.csv",
+      "git_blob": "0f57a0e7934d5065de295548737b112aaf42b60e"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekday/duration_probability/laundry_evening_duration_probability.csv",
+      "git_blob": "35c8f7151e41a0bdebe8ed076abb1bfdb470bdf5"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekday/duration_probability/laundry_midday_duration_probability.csv",
+      "git_blob": "6aa090f3e8e2486ce35e62651834249a2cd4ed63"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekday/duration_probability/laundry_morning_duration_probability.csv",
+      "git_blob": "a3889ee208d913118d27c1e91a52d16c13d4e705"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekday/duration_probability/shower_evening_duration_probability.csv",
+      "git_blob": "d945cb3a3c17d8c7f0a5f19aceb5fca28d5cb1ce"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekday/duration_probability/shower_midday_duration_probability.csv",
+      "git_blob": "f0041b8e2ae808371afc31505645d8dd20f97a86"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekday/duration_probability/shower_morning_duration_probability.csv",
+      "git_blob": "d38a11b54eca2f7b53006a7c518796af4fd2ee52"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekday/mkv_chain_initial_prob.csv",
+      "git_blob": "603338f2d37abbbbc7890cf0c8afe3e2e34361e2"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekday/mkv_chain_transition_prob.csv",
+      "git_blob": "233d9f120ada7a70c9b889f1d0dcb0aee834b769"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekday/state_and_monthly_schedule_shift.csv",
+      "git_blob": "865e09423df57c3d951b7a08973791ceee789455"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekend/duration_probability/cooking_evening_duration_probability.csv",
+      "git_blob": "638c63897edd0afc85d9b13003ee731caeadd4d0"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekend/duration_probability/cooking_midday_duration_probability.csv",
+      "git_blob": "f37441a1d5be32af3a11a685ff918404368457c7"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekend/duration_probability/cooking_morning_duration_probability.csv",
+      "git_blob": "6afbef77d1dcbee2fddfbe59eca3f50f281f1cf1"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekend/duration_probability/dishwashing_evening_duration_probability.csv",
+      "git_blob": "de1c02e85916649cc24783597b0ea894a444e117"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekend/duration_probability/dishwashing_midday_duration_probability.csv",
+      "git_blob": "d5d0f5df10f84b54aa8a42519717242f4c7a408b"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekend/duration_probability/dishwashing_morning_duration_probability.csv",
+      "git_blob": "becc4c1e90a9f3b798e12e022d65815b9a2ea911"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekend/duration_probability/laundry_evening_duration_probability.csv",
+      "git_blob": "e5b69e471a40993e1cc3e01b75b12745fe1ef2ce"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekend/duration_probability/laundry_midday_duration_probability.csv",
+      "git_blob": "c03a9bf3a165dfbce444aadd1442d4f326aaabf1"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekend/duration_probability/laundry_morning_duration_probability.csv",
+      "git_blob": "500840e315ab6eb8f5c45bcb3174622f8858f446"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekend/duration_probability/shower_evening_duration_probability.csv",
+      "git_blob": "84a1dc798b22b46d9c4d0c2eea30f21537158b23"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekend/duration_probability/shower_midday_duration_probability.csv",
+      "git_blob": "238535aa28658a9d07e041d4be4962b9896b1137"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekend/duration_probability/shower_morning_duration_probability.csv",
+      "git_blob": "d88ba5fc795e8d79594f2752d89c631e9313e65c"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekend/mkv_chain_initial_prob.csv",
+      "git_blob": "4c95863ab466306f3eeb67274dabe2ba69f9ddda"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekend/mkv_chain_transition_prob.csv",
+      "git_blob": "76d5dce0f0d8256cc565e9acce67fc719b90f171"
+    },
+    {
+      "path": "resources/hpxml-measures/BuildResidentialScheduleFile/resources/weekend/state_and_monthly_schedule_shift.csv",
+      "git_blob": "888e00fb2195832512abde2c557de9fdfd9b4e43"
+    },
+    {
+      "path": "resources/hpxml-measures/HPXMLtoOpenStudio/resources/data/default_schedules.csv",
+      "git_blob": "8073ac2852f05a9f30dbfe30cd7eda3c634fc0b8"
+    },
+    {
+      "path": "resources/hpxml-measures/LICENSE.md",
+      "git_blob": "c285c6372b7f5932c80992d38744bfe121ede2a4"
+    }
+  ]
+}

@@ -1,0 +1,125 @@
+# Hourly residential inference
+
+Run these examples in the companion checkout after `uv sync --locked`. In a separate Python 3.13 project install the library with its `schedules` extra and supply your own paths to the sampler, predictor and EPW. Prediction needs no simulation, training dataset or cloud account.
+
+```python
+from building_timeseries_modeling import Sampler, Surrogate, Weather
+
+sampler = Sampler.load("data/resstock.pt.gz")
+weather = Weather.from_epw("weather/chicago-2019.epw")
+model = Surrogate.load("models/feedforward.pt")
+
+population = sampler.condition({"County": "IL, Cook County"})
+homes = population.sample(8, seed=42)
+buildings = homes.prepare(weather)
+schedules = buildings.schedules(seed=43)
+
+year = model.predict(buildings, schedules)
+print(year.electricity_kw.sum(dim=0).max())  # coincident annual peak, kW
+```
+
+The top-level `Sampler` always conditions on no EV and no PV, including for national draws, custom priors and inventories. These are observations in the joint distribution. The model rejects conflicting observations. The [unrestricted ResStock sampler](resstock-sampling.md) remains available for other analyses.
+
+## What is known about each dwelling?
+
+A dictionary selects a population. A DataFrame supplies different evidence for each dwelling. Select the observation columns explicitly, leaving out geometry objects and other metadata. Missing cells mean unknown. The literal ResStock label `"None"` can mean absent equipment. Keep numeric option labels such as `"3"` as strings. The lower-level dictionary API also accepts integer category codes.
+
+```python
+import pandas as pd
+
+inventory = pd.DataFrame(
+    {"Vintage": ["1980s", None], "Heating Fuel": [None, "Natural Gas"]},
+    index=["east", "west"],
+)
+stock = population.condition(inventory)
+draws = stock.sample(trials=10, seed=42)
+print(draws.to_frame().loc[(0, "west")])
+buildings = draws.prepare(weather)
+schedules = buildings.schedules(seed=43)
+week = model.predict(buildings, schedules, start="2018-07-01", end="2018-07-08")
+print(week.dims)  # trial, building, hour
+peaks_kw = week.electricity_kw.sum(dim=1).amax(dim=-1)
+```
+
+Each trial includes every building once in the original index order. Buildings with identical observations share the conditional distribution and receive independent draws. The probabilities stay fixed across trials. Use a shared weather site per call. Split a multi-site inventory by its intended weather file and align clocks before combining profiles.
+
+### Reusing distributions
+
+The national file contains the compiled ResStock probability tables. `Sampler.load` reads those tables directly. A dictionary passed to `condition` compiles one distribution for repeated draws. You can also save that distribution with `population.save(path)` and reload it in another process.
+
+With a DataFrame, `condition` validates rows and encodes observations. For one set of trials, call `stock.sample(trials=256, seed=42)`. Rows with the same known fields share work even when their values differ. For example, one inventory can include homes in different counties and PUMAs. You can leave either column blank where it is unknown.
+
+For repeated batches on the same inventory, retain the shared tables in memory.
+
+```python
+stock = population.condition(inventory).compile()
+first = stock.sample(trials=256, seed=42)
+second = stock.sample(trials=256, seed=43)
+```
+
+Changing evidence or priors calls for a new inventory. The [sampling guide](resstock-sampling.md#conditioning-an-inventory) explains how the library handles rare observations. Reusing a seed reproduces draws with the same library version, input order, device and batch sizes. Changing the batching or upgrading the sampler can change individual draws.
+
+The result holds all 161 national characteristics as 64-bit codes. A million draws need about 1.2 GiB for the codes alone. For larger inventories, process a few trials at a time. Keep one random generator so that each call advances the same random stream.
+
+```python
+import torch
+
+rng = torch.Generator(device=population.device).manual_seed(42)
+for block in range(10):
+    draws = stock.sample(trials=100, generator=rng)
+    # Analyze or save this block before releasing it.
+    del draws
+```
+
+Each block starts at trial zero. Add `100 * block` to its trial numbers if combining results. Preparation, schedules and hourly predictions need additional memory. Use smaller blocks for those steps.
+
+For national draws and when adding the ownership filters exceeds the sparse compilation budget, the sampler applies those filters by bounded rejection. In the latter case the compilation report describes the tables before rejection. A shortfall raises an error.
+
+### Replacing priors
+
+```python
+from building_timeseries_modeling import Categorical
+
+alternative = sampler.with_priors({"Usage Level": Categorical({"Medium": 0.6, "High": 0.4})})
+homes = alternative.condition({"County": "IL, Cook County"}).sample(1000, seed=42)
+```
+
+This replaces the entire probability table for appliance usage with independent relative weights. Omitted choices receive zero probability. Downstream tables still use the sampled usage level. Apply priors **before** conditioning because observations can change the resulting shares. Changing a prior can also create combinations with no downstream support, which raise an error. See [sampling](resstock-sampling.md) for table-level dependencies and exact conditioning limits.
+
+## Prepared homes and paired experiments
+
+Inspect `buildings.to_frame()` for the physical inputs with dwelling IDs. For directly supplied homes, omitted EV and PV columns default to "No". Explicit values and status codes must confirm absence.
+
+A sampled home may report a week of heating or cooling unavailability without dates. Preparation assumes normal availability for such partial outages. It uses "Never" for the outage input and keeps the original duration under `sampled.heating_unavailable_days` or `sampled.cooling_unavailable_days`. Dated outages, year-round unavailability, missing equipment and seasonal controls still apply. This assumption can understate discomfort during an actual outage.
+
+```python
+other = Weather.from_epw("weather/chicago-2017.epw")
+resized = buildings.resize_hvac(weather=other)
+larger = buildings.with_capacities(cooling_kw=1.25 * buildings.cooling_capacity_kw)
+
+fixed = model.predict(buildings, schedules, other)
+replacement = model.predict(resized, schedules, other)
+sensitivity = model.predict(larger, schedules, other)
+```
+
+An operating-weather change retains the installed capacities, construction climate, controls and schedule realizations. Explicit resizing recalculates capacities only. Manual overrides accept a scalar or an aligned tensor in thermal kW for `cooling_kw`, `primary_heating_kw`, `secondary_heating_kw` and `backup_kw`. They preserve absent systems. Total heating includes secondary heat and excludes heat-pump backup.
+
+Use `Buildings.from_frame(facts, weather)` for complete canonical rows with supplied capacities and descriptors. For a single home, `buildings.schedules_from_frame(activities)` accepts a complete, already played local-standard activity table with interval-ending quarter hours. See the [activity fixture](../tests/fixtures/single_building_year/activities.parquet) for the columns. Generated schedules retain their own full-year normalization and apply daylight-saving playback once.
+
+## Time, state and units
+
+Predictions use the fixed 2018 local-standard calendar. An EPW must provide one complete non-leap year. Source years may vary. The library checks ordered months, days, hours, weather values and the site's UTC offset against ResStock county clocks. The model applies its 2018 daylight-saving schedule to household behavior and controls. Weather and output timestamps stay on local standard time.
+
+- `start` is inclusive and `end` exclusive, on whole hours. `time[0]` at midnight labels the mean over midnight to 01:00. `interval_ends` gives the other convention.
+- All models gather the preceding quarter-hour inputs they require. Missing pre-year forcing repeats January 1 by default. Use `boundary="periodic"` to wrap to December instead.
+- A short recurrent run uses 24 hours of preceding state warmup by default, clipped at January 1. Results can differ substantially from slicing a continuous annual run. Use `warmup_hours=None` to advance from January 1, or `0` to start at the requested hour. Internal chunks preserve state.
+- Power outputs are hourly means in kW. Summing over complete hours yields kWh. Delivered heating and cooling are thermal loads. Indoor temperature is in °C. Raw model outputs are retained, including small negative estimates.
+- A second schedule realization adds a schedule axis before the hour. Repeated schedules for a single dwelling have dimensions `(schedule, hour)`. Stock trials keep both trial and building axes. Sum simultaneous demand over buildings within each trial. Summarize alternative realizations separately.
+
+Named tensors stay on the device selected by `Surrogate.load(..., device="cuda")` or the CPU default. Use `to_frame()` or `to_xarray()` for CPU analysis, installing xarray separately for the latter. `batch_size` limits schedule preparation and `chunk_hours` limits each network pass. Returned tensors still contain all requested outputs.
+
+## Artifact access
+
+Local paths work offline. The national sampler expands once under `BTM_CACHE` (default `~/.cache/building-timeseries`). The library includes [pinned schedule resources](../src/building_timeseries_modeling/resstock/schedules/release/LICENSE.md) and a [ResStock county clock table](../src/building_timeseries_modeling/resstock/UPSTREAM_LICENSE.md).
+
+For an independently hosted copy of the [checkpoint collection](../src/building_timeseries_modeling/paper_models.json), set `BTM_ARTIFACT_URL` to its versioned HTTPS directory, or a local `file://` directory URI. Use `Surrogate.load("paper:h24-ff-encoders-heads")` or `Sampler.load("paper:resstock")`. Model files use the manifest key plus `.pt`. The sampler is `resstock.pt.gz`. SHA-256 digests describe the uncompressed files and are checked before use. No public bucket is assumed.

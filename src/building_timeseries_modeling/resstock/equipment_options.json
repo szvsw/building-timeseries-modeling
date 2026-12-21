@@ -1,0 +1,291 @@
+{
+  "source_commit": "dfb702d505b9826ce4f0061073464c42ce9bbc5a",
+  "options_lookup_sha256": "58d030e1105e05cc2d8ee8538144c8bd05ce36bbda0c4ea23b942bd3b465223c",
+  "options": {
+    "in.water_heater_efficiency": {
+      "Electric Heat Pump, 50 gal, 3.45 UEF": {
+        "water_heater_type": "heat pump water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "50",
+        "water_heater_efficiency_type": "UniformEnergyFactor",
+        "water_heater_efficiency": "3.45"
+      },
+      "Electric Heat Pump, 50 gal, 3.45 UEF, 140F": {
+        "water_heater_type": "heat pump water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "50",
+        "water_heater_efficiency_type": "UniformEnergyFactor",
+        "water_heater_efficiency": "3.45"
+      },
+      "Electric Heat Pump, 50 gal, 3.78 UEF": {
+        "water_heater_type": "heat pump water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "50",
+        "water_heater_efficiency_type": "UniformEnergyFactor",
+        "water_heater_efficiency": "3.78"
+      },
+      "Electric Heat Pump, 66 gal, 3.35 UEF": {
+        "water_heater_type": "heat pump water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "66",
+        "water_heater_efficiency_type": "UniformEnergyFactor",
+        "water_heater_efficiency": "3.35"
+      },
+      "Electric Heat Pump, 66 gal, 3.95 UEF": {
+        "water_heater_type": "heat pump water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "66",
+        "water_heater_efficiency_type": "UniformEnergyFactor",
+        "water_heater_efficiency": "3.95"
+      },
+      "Electric Heat Pump, 80 gal, 3.45 UEF": {
+        "water_heater_type": "heat pump water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "80",
+        "water_heater_efficiency_type": "UniformEnergyFactor",
+        "water_heater_efficiency": "3.45"
+      },
+      "Electric Heat Pump, 80 gal, 3.98 UEF": {
+        "water_heater_type": "heat pump water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "80",
+        "water_heater_efficiency_type": "UniformEnergyFactor",
+        "water_heater_efficiency": "3.98"
+      },
+      "High Efficiency Natural Gas Tankless, Condensing": {
+        "water_heater_type": "instantaneous water heater",
+        "water_heater_fuel_type": "natural gas",
+        "water_heater_tank_volume": "0",
+        "water_heater_efficiency_type": "UniformEnergyFactor",
+        "water_heater_efficiency": "0.98"
+      },
+      "Natural Gas Premium, Condensing": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "natural gas",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.82"
+      },
+      "Natural Gas Tankless, Condensing": {
+        "water_heater_type": "instantaneous water heater",
+        "water_heater_fuel_type": "natural gas",
+        "water_heater_tank_volume": "0",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.96"
+      },
+      "Propane Premium, Condensing": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "propane",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.82"
+      },
+      "Solar Thermal, 40 sqft, East, Latitude + 15 degrees, Electric Standard Backup": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.97"
+      },
+      "Solar Thermal, 40 sqft, East, Roof Pitch, Electric Standard Backup": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.97"
+      },
+      "Solar Thermal, 40 sqft, North, Latitude - 15 degrees, Electric Standard Backup": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.97"
+      },
+      "Solar Thermal, 40 sqft, North, Roof Pitch, Electric Standard Backup": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.97"
+      },
+      "Solar Thermal, 40 sqft, South, 10 degrees, Electric Standard Backup": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.97"
+      },
+      "Solar Thermal, 40 sqft, South, Roof Pitch, Electric Standard Backup": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.97"
+      },
+      "Solar Thermal, 40 sqft, South, Roof Pitch, Fuel Oil Standard Backup": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "fuel oil",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.62"
+      },
+      "Solar Thermal, 40 sqft, South, Roof Pitch, Natural Gas Standard Backup": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "natural gas",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.59"
+      },
+      "Solar Thermal, 40 sqft, South, Roof Pitch, Propane Standard Backup": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "propane",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.59"
+      },
+      "Solar Thermal, 40 sqft, West, 70 degrees, Electric Standard Backup": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.97"
+      },
+      "Solar Thermal, 40 sqft, West, Roof Pitch, Electric Standard Backup": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.97"
+      },
+      "Electric Premium": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.95"
+      },
+      "Electric Standard": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.92"
+      },
+      "Electric Tankless": {
+        "water_heater_type": "instantaneous water heater",
+        "water_heater_fuel_type": "electricity",
+        "water_heater_tank_volume": "0",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.99"
+      },
+      "FIXME Fuel Oil Indirect": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "fuel oil",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.62"
+      },
+      "Fuel Oil Premium": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "fuel oil",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.68"
+      },
+      "Fuel Oil Standard": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "fuel oil",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.62"
+      },
+      "Natural Gas Premium": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "natural gas",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.67"
+      },
+      "Natural Gas Standard": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "natural gas",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.59"
+      },
+      "Natural Gas Tankless": {
+        "water_heater_type": "instantaneous water heater",
+        "water_heater_fuel_type": "natural gas",
+        "water_heater_tank_volume": "0",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.82"
+      },
+      "Other Fuel": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "coal",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.59"
+      },
+      "Propane Premium": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "propane",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.67"
+      },
+      "Propane Standard": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "propane",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.59"
+      },
+      "Propane Tankless": {
+        "water_heater_type": "instantaneous water heater",
+        "water_heater_fuel_type": "propane",
+        "water_heater_tank_volume": "0",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.82"
+      },
+      "Wood": {
+        "water_heater_type": "storage water heater",
+        "water_heater_fuel_type": "wood",
+        "water_heater_tank_volume": "auto",
+        "water_heater_efficiency_type": "EnergyFactor",
+        "water_heater_efficiency": "0.59"
+      }
+    },
+    "in.hvac_shared_efficiencies": {
+      "Boiler Baseboards Heating Only, Electricity": {
+        "heating_system_type": "Shared Boiler w/ Baseboard",
+        "heating_system_heating_efficiency": "1"
+      },
+      "Boiler Baseboards Heating Only, Fuel": {
+        "heating_system_type": "Shared Boiler w/ Baseboard",
+        "heating_system_heating_efficiency": "0.78"
+      },
+      "Fan Coil Heating and Cooling, Electricity": {
+        "heating_system_type": "Shared Boiler w/ Ductless Fan Coil",
+        "heating_system_heating_efficiency": "1",
+        "cooling_system_type": "mini-split",
+        "cooling_system_cooling_efficiency_type": "SEER",
+        "cooling_system_cooling_efficiency": "13"
+      },
+      "Fan Coil Heating and Cooling, Fuel": {
+        "heating_system_type": "Shared Boiler w/ Ductless Fan Coil",
+        "heating_system_heating_efficiency": "0.78",
+        "cooling_system_type": "mini-split",
+        "cooling_system_cooling_efficiency_type": "SEER",
+        "cooling_system_cooling_efficiency": "13"
+      },
+      "Fan Coil Cooling Only": {
+        "cooling_system_type": "mini-split",
+        "cooling_system_cooling_efficiency_type": "SEER",
+        "cooling_system_cooling_efficiency": "13"
+      },
+      "None": {},
+      "Void": {}
+    }
+  }
+}
