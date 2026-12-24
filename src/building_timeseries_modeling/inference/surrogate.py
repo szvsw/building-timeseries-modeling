@@ -118,8 +118,8 @@ class Surrogate:
         end: Date = "2019-01-01",
         warmup_hours: int | None = 24,
         boundary: Boundary = "repeat",
-        batch_size: int = 8,
-        chunk_hours: int = 168,
+        batch_size: int | None = None,
+        chunk_hours: int = 512,
     ) -> Predictions:
         """Predict [start, end) on the fixed 2018 local-standard clock.
 
@@ -128,7 +128,9 @@ class Surrogate:
         January 1 repeats the first day unless boundary="periodic" is selected.
         Set warmup_hours=None to advance the GRU from January 1, matching
         the annual initialization. A finite warmup can give different results.
-        The output remains on the model device. Only intermediate work is batched.
+        Each batch holds up to 128 schedule realizations on CUDA or 32 on CPU.
+        Reduce batch_size or chunk_hours to limit intermediate memory. The full
+        output remains on the model device.
         """
         schedules.validate_for(buildings)
         weather = buildings.weather if weather is None else weather
@@ -143,13 +145,15 @@ class Surrogate:
             warmup_hours = first
         if type(warmup_hours) is not int or warmup_hours < 0:
             raise ValueError("warmup_hours must be a nonnegative integer or None")
+        device = self.predictor.outputs.scale.device
+        if batch_size is None:
+            batch_size = 128 if device.type == "cuda" else 32
         if any(type(n) is not int or n < 1 for n in (batch_size, chunk_hours)):
             raise ValueError("batch_size and chunk_hours must be positive integers")
 
         recurrent = isinstance(self.predictor, AutoregressivePredictor)
         warmup = min(first, warmup_hours) if recurrent else 0
         begin = first - warmup
-        device = self.predictor.outputs.scale.device
         # The first hourly mean ends at quarter 3. H97 starts 93 quarters before midnight.
         q = torch.arange(4 * begin + 4 - self.spec.history_steps, 4 * stop, device=device)
         quarters = torch.where(q < 0, q + (96 if boundary == "repeat" else 35040), q)

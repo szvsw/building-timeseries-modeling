@@ -21,6 +21,12 @@ Release numbers use the [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Inspect and fetch selected research files with `btm data` or Python. Verify
   pinned manifests and cached files, with optional S3 access and offline reuse.
 
+### Changed
+
+- `Surrogate.predict()` now batches up to 128 schedule realizations on CUDA
+  and 32 on CPU, with 512 hours per network pass. The previous limits remain
+  available through `batch_size=8, chunk_hours=168`.
+
 ## [0.1.0] - 2026-12-21
 
 ### Added
