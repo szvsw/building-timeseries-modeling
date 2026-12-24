@@ -7,10 +7,15 @@ Release numbers use the [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
-- List and fit all 24 model configurations with `btm train`. The revised
-  recipe supports selective smoke downloads, development diagnostics and
-  a fixed terminal checkpoint.
-
+- List and fit all 24 model configurations by stable ID or short name with
+  `btm train`. A shared schedule controls training and file selection. The
+  recipe supports smoke runs, development diagnostics and a fixed terminal
+  checkpoint.
+- Replay recorded dwelling-years with `btm evaluate infer` on CPU or GPU.
+  Share prepared inputs across models, optionally reset recurrent state at
+  fixed intervals and retain hourly predictions for selected models.
+- Read saved predictions and summaries with `AnnualRun`. Compare individual
+  years and paired changes in weather, retrofit status or both.
 - Read individual EnergyPlus dwelling-years and inspect source masks, audited
   thermal zeros and quality flags through `evaluation.References`.
 - Inspect and fetch selected research files with `btm data` or Python. Verify
