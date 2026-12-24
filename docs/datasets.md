@@ -62,6 +62,41 @@ pair = references.select(location=location, periods=["mid"])
 print([file.path for file in pair.files])
 ```
 
+## Reading individual reference years
+
+Use `References` for an indexed read of one or more dwelling-years. Opening
+the dataset verifies the supporting tables. Calling `select` returns a list
+of case IDs. The first `read` in a partition fetches and verifies that file.
+Later reads reuse it and verify each row group's identity and hourly digest.
+
+```python
+from building_timeseries_modeling.evaluation import References
+
+refs = References.open(manifest, sha256=pin)
+ids = refs.select(building_id=76756, period="mid", ready_only=True)
+pair = {refs.cases.loc[key, "state_kind"]: refs.read(key) for key in ids}
+year = pair["baseline"]
+print(year.names, year.units, year.values.shape)
+```
+
+With no filters, `select()` includes every assignment, even failed cases.
+Combine `location`, `climate_zone`, `period`, `state`, `upgrade` (integer ID)
+and `building_id` to narrow the selection. For example,
+`refs.select(climate_zone="5A", period="mid", state="upgraded")` gives
+one climate zone's mid-century retrofit assignments. Check `status` in
+`refs.cases` before reading or use `ready_only=True`. Read an unknown ID
+and the reader raises `KeyError`. An unavailable year raises `ValueError`
+with its recorded status.
+
+Each year has 8,760 local standard hours and seven columns. `year.hour_end`
+runs from 1 through 8,760. The raw arrays `year.raw` and `year.raw_valid`
+preserve the recorded values and masks. `year.values` and `year.valid`
+apply only audited whole-year AMY heating or cooling zeros. Use
+`year.inferred_zero` to identify every affected cell. Keep `refs.thermal`
+for the evidence and `refs.quality` for the flags. The reader applies no
+scientific scoring exclusions. See `refs.states` and `refs.weather` for
+upstream input identities.
+
 These reads require no model checkpoints. Original weather and household
 activity series are upstream inputs for inference and are outside this release.
 
@@ -87,4 +122,6 @@ map `path="controls/table.parquet"` to `source="v1/controls/table.parquet"`.
 Both versions specify `size` and `sha256`. Portable `hourly-reference-v1`
 manifests map relative paths to `bytes` and `sha256`. Each hourly file also
 specifies its location, period and state. The reader checks those fields
-against the partition path.
+against the partition path. The `hourly-reference-v2` variant adds the same
+relative `source` keys as training schema 2, allowing an updated index to
+reuse immutable hourly partitions.

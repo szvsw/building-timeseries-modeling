@@ -7,6 +7,8 @@ Release numbers use the [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Read individual EnergyPlus dwelling-years and inspect source masks, audited
+  thermal zeros and quality flags through `evaluation.References`.
 - Inspect and fetch selected research files with `btm data` or Python. Verify
   pinned manifests and cached files, with optional S3 access and offline reuse.
 

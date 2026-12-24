@@ -180,7 +180,9 @@ def _parse(data: bytes) -> tuple[tuple[ReleaseFile, ...], bool, bool]:
         raise ValueError("Expected a nonempty release manifest")
     items = manifest["files"]
     version = manifest.get("schema_version")
-    hourly = manifest.get("schema") == "hourly-reference-v1"
+    schema = manifest.get("schema")
+    hourly = schema in ("hourly-reference-v1", "hourly-reference-v2")
+    shared = schema == "hourly-reference-v2" or version == 2
     files: list[ReleaseFile] = []
     if hourly and isinstance(items, dict) and version is None:
         for name, record in items.items():
@@ -201,7 +203,12 @@ def _parse(data: bytes) -> tuple[tuple[ReleaseFile, ...], bool, bool]:
                 part = (loc, period, state)
             elif name not in _METADATA:
                 raise ValueError(f"Expected a portable reference manifest, unexpected file: {name}")
-            files.append(ReleaseFile(name, record["bytes"], _digest(record["sha256"]), name, part))
+            if not shared and "source" in record:
+                raise ValueError("Explicit source keys require hourly-reference-v2")
+            source = _path(record["source"]) if shared else name
+            files.append(
+                ReleaseFile(name, record["bytes"], _digest(record["sha256"]), source, part)
+            )
         if "cases.parquet" not in items or not any(f.partition for f in files):
             raise ValueError("Expected the case index and hourly partitions")
     elif (
@@ -226,7 +233,7 @@ def _parse(data: bytes) -> tuple[tuple[ReleaseFile, ...], bool, bool]:
             raise ValueError(f"Invalid file size: {file.path}")
         if sizes.setdefault(file.sha256, file.size) != file.size:
             raise ValueError(f"Conflicting sizes for the same digest: {file.path}")
-        if version == 2 and sources.setdefault(file.source, file.sha256) != file.sha256:
+        if shared and sources.setdefault(file.source, file.sha256) != file.sha256:
             raise ValueError(f"Conflicting digests for the same object: {file.source}")
         key = file.path.lower()
         if key in seen:
@@ -237,7 +244,7 @@ def _parse(data: bytes) -> tuple[tuple[ReleaseFile, ...], bool, bool]:
             key = key.rsplit("/", 1)[0]
             if key in seen:
                 raise ValueError(f"Conflicting file and directory paths: {key}")
-    return tuple(files), hourly, version == 2
+    return tuple(files), hourly, shared
 
 
 def open_release(
@@ -250,7 +257,7 @@ def open_release(
     """Open a known release or a pinned local, HTTPS or S3 manifest.
 
     An explicit cache replaces BTM_CACHE. Offline mode reads only verified cached
-    objects. Training v2 keys are relative to the directory containing the version
+    objects. Version 2 keys are relative to the directory containing the version
     folders. All other file keys are relative to the manifest.
     """
     if isinstance(source, str) and source in RELEASES:
@@ -283,7 +290,7 @@ def open_release(
     if shared:
         if isinstance(base, str):
             if not urlsplit(base).path.strip("/"):
-                raise ValueError("Training v2 needs a version directory")
+                raise ValueError("Schema v2 needs a version directory")
             base = base.rsplit("/", 1)[0]
         else:
             base = base.parent

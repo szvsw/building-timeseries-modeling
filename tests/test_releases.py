@@ -186,3 +186,34 @@ def test_reject_untrusted_source(tmp_path):
         source, pin = manifest(tmp_path, {"schema_version": version, "files": [record]})
         with pytest.raises(ValueError):
             open_release(source, sha256=pin, cache=tmp_path)
+
+
+def test_shared_hourly_partition(tmp_path):
+    """An hourly view can share existing bytes without granting access to other files."""
+    name = "hourly/north/current/baseline.parquet"
+    src = tmp_path / "original" / name
+    src.parent.mkdir(parents=True)
+    src.write_bytes(b"hours")
+    files = {
+        "cases.parquet": dict(bytes=5, sha256=digest(b"index"), source="new/cases.parquet"),
+        name: dict(
+            bytes=5,
+            sha256=digest(b"hours"),
+            source="original/" + name,
+            construction_amy_id="north",
+            period="current",
+            state_kind="baseline",
+        ),
+    }
+    directory = tmp_path / "new"
+    path, pin = manifest(directory, {"schema": "hourly-reference-v2", "files": files})
+    (directory / "cases.parquet").write_bytes(b"index")
+    release = open_release(path, sha256=pin, cache=tmp_path / "cache")
+    root = release.select(location="north").fetch()
+    assert (root / name).read_bytes() == b"hours"
+    assert (root / "cases.parquet").read_bytes() == b"index"
+    assert not (root / "original").exists()
+    files[name]["source"] = "../untrusted"
+    path, pin = manifest(directory, {"schema": "hourly-reference-v2", "files": files})
+    with pytest.raises(ValueError, match="Unsafe"):
+        open_release(path, sha256=pin, cache=tmp_path / "cache")

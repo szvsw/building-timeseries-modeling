@@ -121,18 +121,26 @@ def _install(blob: Path, dest: Path) -> None:
 
 class Cache:
     def __init__(self, directory: Path, digest: str, offline: bool):
-        self.directory = directory.resolve()
+        self.directory = directory.parent.resolve() / directory.name
         self.root = self.directory / digest
         self.manifest = self.directory / "manifests" / f"{digest}.json"
         self.digest = digest
         self.offline = offline
 
-    def _check(self, path: Path, root: Path) -> None:
-        if root.is_symlink() or root.is_junction() or path.resolve() != path:
-            raise ValueError(f"Unexpected link in cache path: {path}")
+    def _check(self, path: Path) -> None:
+        # The selected cache base may be a mount. Inside it, check each component
+        # directly, including dangling links. Concurrent fetches create parents
+        # while the destination is still missing on Windows.
+        current = self.directory.parent
+        for part in path.relative_to(current).parts:
+            if part == "..":
+                raise ValueError(f"Unsafe cache path: {path}")
+            current = current / part
+            if current.is_symlink() or current.is_junction():
+                raise ValueError(f"Unexpected link in cache path: {current}")
 
     def read_manifest(self, source: str | Path) -> bytes:
-        self._check(self.manifest, self.directory)
+        self._check(self.manifest)
         if self.manifest.is_file():
             data = self.manifest.read_bytes()
             if hashlib.sha256(data).hexdigest() == self.digest:
@@ -147,13 +155,13 @@ class Cache:
 
     def materialize(self, source: str | Path, path: str, digest: str, size: int) -> None:
         dest = self.root / path
-        self._check(dest, self.root)
+        self._check(dest)
         if _verified(dest, digest, size):
             return
         # A partial or interrupted selection must never certify the entire release.
         (self.root / "manifest.json").unlink(missing_ok=True)
         blob = self.directory / "objects" / digest[:2] / digest
-        self._check(blob, self.directory)
+        self._check(blob)
         if not _verified(blob, digest, size):
             if self.offline:
                 raise FileNotFoundError(f"Missing or corrupt cached file in offline mode: {path}")
@@ -162,7 +170,7 @@ class Cache:
 
     def complete(self) -> None:
         dest = self.root / "manifest.json"
-        self._check(dest, self.root)
+        self._check(dest)
         if not _verified(dest, self.digest, None):
             if not _verified(self.manifest, self.digest, None):
                 raise ValueError("Cached manifest changed during materialization")
