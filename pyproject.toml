@@ -14,7 +14,11 @@ dependencies = [
     "torch>=2.15,<2.16",
 ]
 
+[project.scripts]
+btm = "building_timeseries_modeling.cli:main"
+
 [project.optional-dependencies]
+s3 = ["boto3>=1.35,<2"]
 schedules = [
     "numba>=0.68,<0.69",
 ]

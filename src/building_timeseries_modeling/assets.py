@@ -10,6 +10,11 @@ from pathlib import Path
 from urllib.request import urlopen
 
 
+def cache_directory() -> Path:
+    """Base directory for model assets and verified research datasets."""
+    return Path(os.environ.get("BTM_CACHE", Path.home() / ".cache" / "building-timeseries"))
+
+
 def schedule_directory() -> Path:
     """Pinned HPXML schedule inputs, verified by ScheduleResources.load."""
     return Path(__file__).parent / "resstock" / "schedules" / "release"
@@ -43,7 +48,7 @@ def resolve_asset(source: str | Path) -> Path:
         key = _digest(path)
         expected = None
 
-    cache = Path(os.environ.get("BTM_CACHE", Path.home() / ".cache" / "building-timeseries"))
+    cache = cache_directory()
     cache.mkdir(exist_ok=True, parents=True)
     output = cache / f"{key}.pt"
     if output.is_file() and (not expected or _digest(output) == expected):

@@ -5,6 +5,11 @@ Release numbers use the [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- Inspect and fetch selected research files with `btm data` or Python. Verify
+  pinned manifests and cached files, with optional S3 access and offline reuse.
+
 ## [0.1.0] - 2026-12-21
 
 ### Added

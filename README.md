@@ -28,6 +28,7 @@ peak_kw = year.electricity_kw.sum(dim=0).max()
 - [Sampling](docs/resstock-sampling.md) describes ResStock tables, conditional distributions and custom priors.
 - [Schedules](docs/resstock-schedules.md) explains household activities, annual normalization and timing.
 - [Training](docs/training.md) describes the architecture comparison, fitting inputs, loss and evaluation.
+- [Research datasets](docs/datasets.md) shows how to inspect a pinned manifest and fetch selected files with `btm data` or Python.
 
 The [paper training recipe](examples/paper_training/README.md) includes the model definitions, training entry point and evaluation code. Inspect all 24 configurations without downloading data. You can initialize a model using normalization parameters from an example checkpoint. Fitting and evaluation require separate, prepared simulation data.
 
