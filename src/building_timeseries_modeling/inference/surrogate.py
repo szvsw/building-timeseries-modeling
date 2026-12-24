@@ -14,7 +14,7 @@ from torch import Tensor
 from ..assets import resolve_asset
 from ..features import ModelInputs, PredictionBatch, PredictionContext
 from ..ml.artifacts import PredictorSpec, load_predictor
-from ..ml.autoregressive import AutoregressivePredictor, predict_sequence
+from ..ml.autoregressive import AutoregressivePredictor
 from ..ml.prediction import Predictor, seven_targets
 from ..resstock.calendar import calendar_context
 from ..resstock.encoding import CompiledStatic
@@ -22,9 +22,9 @@ from ..resstock.expansion import Activities
 from ..resstock.physical import MODEL_CHANNELS
 from ..resstock.preparation import ConstructionClimate
 from ..resstock.schedules import ScheduleBatch
-from ..resstock.weather import weather_at_quarters
 from .buildings import Buildings
 from .results import Predictions
+from .rollout import _quarter_weather, _rollout
 from .schedules import Schedules
 from .weather import Weather
 
@@ -51,12 +51,7 @@ def _hour(date: Date) -> int:
 def _forcing(weather: Weather, boundary: Boundary, device: torch.device) -> Tensor:
     """Interpolate the first three channels, holding the hourly solar values."""
     hourly = weather.hourly.to(device)
-    quarters = torch.arange(35040, device=device)[None]
-    values = weather_at_quarters(hourly, quarters[:, 0], quarters)
-    previous = hourly[:, 23 if boundary == "repeat" else -1, :3]
-    weight = torch.arange(1, 4, device=device)[:, None] / 4
-    values[:, :3, :3] = previous[:, None] + weight * (hourly[:, :1, :3] - previous[:, None])
-    return values[0]
+    return _quarter_weather(hourly, repeat=boundary == "repeat")[0]
 
 
 def _expand(
@@ -95,30 +90,6 @@ def _expand(
         ModelInputs(static.numeric[rows], static.categories[rows].long(), dynamic),
         PredictionContext(prescribed),
     )
-
-
-def _rollout(predictor: Predictor, batch: PredictionBatch, hours: int, chunk_hours: int) -> Tensor:
-    """Each chunk sees its complete forcing history and the preceding GRU state."""
-    x = batch.inputs
-    overlap = predictor.network.history_steps - 4
-    state = None
-    chunks = []
-    for start in range(0, hours, chunk_hours):
-        end = min(start + chunk_hours, hours)
-        window = slice(4 * start, 4 * end + overlap)
-        inputs = ModelInputs(x.static, x.categorical, x.dynamic[:, window])
-        context = PredictionContext(batch.context.prescribed_w[:, window])
-        data = PredictionBatch(inputs, context)
-        if isinstance(predictor, AutoregressivePredictor):
-            forecast = predictor.rollout(data, state)
-            chunks.append(forecast.values)
-            state = forecast.state
-        else:
-            chunks.append(predict_sequence(predictor, data, steps=end - start))
-    result = torch.cat(chunks, dim=1)
-    if not torch.isfinite(result).all():
-        raise FloatingPointError("Nonfinite hourly prediction")
-    return result
 
 
 @dataclass(frozen=True, eq=False)

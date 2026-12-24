@@ -129,6 +129,26 @@ def test_read_audited_and_partial_series(tmp_path):
     assert partial.values[1, cooling] == 3 and partial.valid[1, cooling]
 
 
+def test_grouped_reader_reuses_and_closes_partition(tmp_path, monkeypatch):
+    source, pin = _write_fixture(tmp_path)
+    refs = References.open(source, sha256=pin, cache=tmp_path / "cache")
+    original = pq.ParquetFile
+    opened = []
+
+    def track(path):
+        handle = original(path)
+        opened.append(handle)
+        return handle
+
+    monkeypatch.setattr(pq, "ParquetFile", track)
+    with refs.reader() as read:
+        assert not opened
+        assert read("current-0").inferred_zero.any()
+        assert not read("current-1").inferred_zero.any()
+        assert len(opened) == 1 and not opened[0].closed
+    assert opened[0].closed
+
+
 @pytest.mark.parametrize(
     ("fault", "message"),
     [

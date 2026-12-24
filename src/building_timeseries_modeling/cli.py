@@ -1,4 +1,4 @@
-"""Command-line access to verified research datasets and seasonal training."""
+"""Command-line access to verified datasets, seasonal training and full-year replay."""
 
 import argparse
 import json
@@ -13,6 +13,44 @@ from .training.schedule import TrainingSchedule
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="btm")
     commands = parser.add_subparsers(dest="command", required=True)
+    evaluation = commands.add_parser("evaluate", help="Replay a recorded full-year selection")
+    inference = evaluation.add_subparsers(dest="action", required=True).add_parser(
+        "infer", help="Predict, summarize and optionally retain hourly outputs", allow_abbrev=False
+    )
+    inference.add_argument("--release", required=True, help="Reference release or pinned manifest")
+    inference.add_argument("--sha256", help="SHA-256 for an explicit reference manifest")
+    inference.add_argument(
+        "--checkpoints",
+        required=True,
+        help="Local directory of <model-id>.pt files, one predictor, or a pinned manifest",
+    )
+    inference.add_argument("--checkpoint-sha256", help="SHA-256 of the checkpoint manifest")
+    inference.add_argument("--location", required=True, help="Construction AMY ID or all")
+    inference.add_argument(
+        "--models", nargs="+", required=True, help="Model IDs, short names or all"
+    )
+    inference.add_argument("--periods", nargs="+", choices=("current", "mid", "late", "all"))
+    inference.add_argument("--states", nargs="+", choices=("baseline", "upgraded", "all"))
+    inference.add_argument("--buildings", nargs="+", type=int, help="Restrict to dwelling IDs")
+    inference.add_argument("--cases", nargs="+", help="Restrict to case IDs")
+    inference.add_argument("--output", type=Path, required=True, help="Fresh output directory")
+    inference.add_argument(
+        "--save-hourly", nargs="+", help="Selected model names or all (default none)"
+    )
+    inference.add_argument(
+        "--no-summaries",
+        action="store_true",
+        help="Skip numerical references, requires --save-hourly all",
+    )
+    inference.add_argument("--batch-size", type=int, default=2, help="Dwellings per batch (2)")
+    inference.add_argument(
+        "--chunk-hours", type=int, default=168, help="Hours per forward chunk (168)"
+    )
+    inference.add_argument("--reset-every-hours", type=int, help="Restart GRUs at this interval")
+    inference.add_argument("--workers", type=int, default=4, help="Input reader threads (4)")
+    inference.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    inference.add_argument("--cache", type=Path, help="Override the cache directory")
+    inference.add_argument("--offline", action="store_true", help="Require all inputs to be cached")
     training = commands.add_parser("train", help="Inspect and run the seasonal training recipe")
     fits = training.add_subparsers(dest="action", required=True)
     fits.add_parser("list", help="List the 24 model IDs, short names and parameter counts offline")
@@ -118,9 +156,49 @@ def _train(args: argparse.Namespace) -> None:
     print(json.dumps(result, indent=2))
 
 
+def _infer(args: argparse.Namespace) -> None:
+    import torch
+
+    from .evaluation import References
+    from .inference.annual import infer
+
+    torch.set_num_threads(min(torch.get_num_threads(), 4))
+    refs = References.open(args.release, sha256=args.sha256, cache=args.cache, offline=args.offline)
+    run = infer(
+        refs,
+        location=args.location,
+        models=args.models,
+        checkpoints=args.checkpoints,
+        checkpoint_sha256=args.checkpoint_sha256,
+        output=args.output,
+        periods=args.periods or (),
+        states=args.states or (),
+        buildings=args.buildings or (),
+        case_ids=args.cases or (),
+        save_hourly=args.save_hourly or (),
+        summaries=not args.no_summaries,
+        device=args.device,
+        batch_size=args.batch_size,
+        chunk_hours=args.chunk_hours,
+        reset_every_hours=args.reset_every_hours,
+        workers=args.workers,
+    )
+    print(
+        f"{len(run.cases)} cases x {len(run.manifest['models'])} models, "
+        f"{run.manifest['available_references']} available references"
+    )
+    print(run.root / "manifest.json")
+
+
 def main() -> None:
     parser = _parser()
     args = parser.parse_args()
+    if args.command == "evaluate":
+        try:
+            _infer(args)
+        except (ValueError, OSError, RuntimeError, ImportError, HTTPException) as error:
+            parser.exit(1, f"btm evaluate {args.action}: {error}\n")
+        return
     if args.command == "train":
         try:
             _train(args)

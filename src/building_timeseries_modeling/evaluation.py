@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
@@ -222,15 +224,33 @@ class References:
         Verify the containing partition on first access, then each requested
         dwelling-year against its own checksum on every read.
         """
-        row = self._rows.loc[case_id]
-        if row.status != "ready":
-            raise ValueError(f"{case_id} is {row.status}")
-        path = row.file
-        if path not in self._partitions:
-            root = self.release.select(paths=[path]).fetch()
-            self._partitions[path] = root / path
-        with pq.ParquetFile(self._partitions[path]) as partition:
-            if row.row_group >= partition.num_row_groups:
-                raise ValueError(f"Missing row group for {case_id}")
-            table = partition.read_row_group(int(row.row_group), use_threads=False)
-        return _decode(table, case_id, row)
+        with self.reader() as read:
+            return read(case_id)
+
+    @contextmanager
+    def reader(self) -> Iterator[Callable[[str], HourlyTargets]]:
+        """Reuse open Parquet footers for repeated reads within one location.
+
+        Use the returned callable within the context, on a single thread. Files
+        open on demand and close together. Every row retains its checksum check.
+        """
+        with ExitStack() as stack:
+            opened: dict[str, pq.ParquetFile] = {}
+
+            def read(case_id: str) -> HourlyTargets:
+                row = self._rows.loc[case_id]
+                if row.status != "ready":
+                    raise ValueError(f"{case_id} is {row.status}")
+                path = row.file
+                if path not in self._partitions:
+                    root = self.release.select(paths=[path]).fetch()
+                    self._partitions[path] = root / path
+                if path not in opened:
+                    opened[path] = stack.enter_context(pq.ParquetFile(self._partitions[path]))
+                partition = opened[path]
+                if row.row_group >= partition.num_row_groups:
+                    raise ValueError(f"Missing row group for {case_id}")
+                table = partition.read_row_group(int(row.row_group), use_threads=False)
+                return _decode(table, case_id, row)
+
+            yield read
