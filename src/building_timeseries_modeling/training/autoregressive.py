@@ -133,6 +133,8 @@ class SequencePresentation:
     exposure and cannot be combined with ``sampling.examples_per_epoch``.
     ``batch_size`` counts sequences. Fitting normalization delegates unchanged
     to the base's single-anchor sampler; sequence geometry and masks are shared.
+    ``cpu_sampling`` fixes the random streams for window and hour choices on
+    the CPU once per epoch. Batch preparation and optimization stay on device.
     """
 
     def __init__(
@@ -142,6 +144,7 @@ class SequencePresentation:
         *,
         batch_size: int = 128,
         sequence_draws_per_observation: float | None = None,
+        cpu_sampling: bool = False,
     ):
         if batch_size < 1:
             raise ValueError("Sequence batch size must be positive")
@@ -157,6 +160,7 @@ class SequencePresentation:
                 )
         self.base, self.config, self.batch_size = base, config or SequenceConfig(), batch_size
         self.sequence_draws_per_observation = sequence_draws_per_observation
+        self.cpu_sampling = cpu_sampling
         self.budget_unit = (
             "target_anchors" if sequence_draws_per_observation is None else "sequence_draws"
         )
@@ -211,13 +215,14 @@ class SequencePresentation:
             seed=base.sampling.seed,
             residency=residency,
             epoch=epoch,
+            cpu_sampling=self.cpu_sampling,
         )
-        generator = torch.Generator(device=bank.device).manual_seed(
+        rng_device = torch.device("cpu") if self.cpu_sampling else bank.device
+        generator = torch.Generator(device=rng_device).manual_seed(
             stable_seed(base.sampling.seed, "training", residency, epoch, "sequence_starts")
         )
-        choice = (
-            torch.rand(count, device=bank.device, generator=generator) * self._counts[draw.indices]
-        ).long()
+        uniforms = torch.rand(count, device=rng_device, generator=generator)
+        choice = (uniforms.to(bank.device) * self._counts[draw.indices]).long()
         first = self._options[draw.indices, choice].long()
         for start in range(0, count, self.batch_size):
             yield sequence_batch(

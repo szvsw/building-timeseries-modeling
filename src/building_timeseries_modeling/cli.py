@@ -1,15 +1,45 @@
-"""Command-line access to verified research datasets."""
+"""Command-line access to verified research datasets and seasonal training."""
 
 import argparse
+import json
+import sys
 from http.client import HTTPException
 from pathlib import Path
 
 from .releases import RELEASES, open_release
+from .training.schedule import TrainingSchedule
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="btm")
-    commands = parser.add_subparsers(required=True)
+    commands = parser.add_subparsers(dest="command", required=True)
+    training = commands.add_parser("train", help="Inspect and run the seasonal training recipe")
+    fits = training.add_subparsers(dest="action", required=True)
+    fits.add_parser("list", help="List the 24 model IDs and parameter counts offline")
+    fit = fits.add_parser("fit", help="Train one model in a fresh directory", allow_abbrev=False)
+    fit.add_argument("--model", required=True, help="Model ID from btm train list")
+    inputs = fit.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--release", help="Revised release name, manifest path or URI")
+    inputs.add_argument("--data-root", type=Path, help="Already prepared, trusted local inputs")
+    fit.add_argument("--sha256", help="Trusted manifest digest for --release")
+    fit.add_argument("--cache", type=Path, help="Cache directory for --release")
+    fit.add_argument("--offline", action="store_true", help="Only use verified cached inputs")
+    fit.add_argument("--workers", type=int, help="Concurrent downloads (8)")
+    fit.add_argument("--output", type=Path, help="New output directory, required for fits")
+    fit.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    mode = fit.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
+        "--dry-run", action="store_true", help="Build the model using only transforms"
+    )
+    mode.add_argument(
+        "--smoke", action="store_true", help="Two optimizer steps and bounded diagnostics"
+    )
+    mode.add_argument(
+        "--full", action="store_true", help="Run the default 300-epoch training schedule"
+    )
+    mode.add_argument(
+        "--config", type=Path, help="Select inputs and fit using a TOML training schedule"
+    )
     data = commands.add_parser("data", help="Inspect and fetch research datasets")
     actions = data.add_subparsers(dest="action", required=True)
     actions.add_parser("list", help="List known releases without contacting their sources")
@@ -26,6 +56,13 @@ def _parser() -> argparse.ArgumentParser:
         select.add_argument("--all", action="store_true", help="Select the complete release")
         select.add_argument("--path", action="append", help="Relative file path (repeatable)")
         select.add_argument("--metadata-only", action="store_true", help="Skip hourly targets")
+        select.add_argument("--smoke", action="store_true", help="Select a bounded training run")
+        select.add_argument(
+            "--training", action="store_true", help="Select the default training inputs"
+        )
+        select.add_argument(
+            "--config", type=Path, help="Select inputs for a TOML training schedule"
+        )
         select.add_argument("--location", help="Historical weather location ID or 'all'")
         cmd.add_argument("--periods", nargs="+", choices=("current", "mid", "late", "all"))
         cmd.add_argument("--states", nargs="+", choices=("baseline", "upgraded", "all"))
@@ -34,9 +71,61 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _train(args: argparse.Namespace) -> None:
+    from .training.recipe import MATRICES, train
+
+    models = {cell.name: cell for cells in MATRICES.values() for cell in cells}
+    if args.action == "list":
+        for cell in models.values():
+            print(f"{cell.name:<34} {cell.parameters:>9,} parameters")
+        return
+    if args.model not in models:
+        raise ValueError("Unknown model ID. See btm train list")
+    if not args.dry_run:
+        if args.output is None or args.output.exists():
+            raise ValueError("Use --output with a fresh directory")
+        if args.device == "cuda":
+            import torch
+
+            if not torch.cuda.is_available():
+                raise ValueError("CUDA is unavailable. Choose --device cpu or install CUDA PyTorch")
+    schedule = TrainingSchedule.load(args.config) if args.config else None
+    digest = None
+    root = args.data_root
+    if root is None:
+        release = open_release(
+            args.release, sha256=args.sha256, cache=args.cache, offline=args.offline
+        )
+        selection = release.training(schedule=schedule, smoke=args.smoke, dry_run=args.dry_run)
+        digest = release.sha256
+        print(
+            f"Verifying {len(selection.files):,} files ({selection.size:,} bytes)", file=sys.stderr
+        )
+        root = selection.fetch(workers=args.workers if args.workers is not None else 8)
+    elif args.sha256 or args.cache or args.offline or args.workers is not None:
+        raise ValueError("Download options require --release. A local --data-root is used directly")
+    result = train(
+        models[args.model],
+        data_root=root,
+        output=args.output,
+        device=args.device,
+        smoke=args.smoke,
+        dry_run=args.dry_run,
+        manifest_sha256=digest,
+        schedule=schedule,
+    )
+    print(json.dumps(result, indent=2))
+
+
 def main() -> None:
     parser = _parser()
     args = parser.parse_args()
+    if args.command == "train":
+        try:
+            _train(args)
+        except (ValueError, OSError, RuntimeError, ImportError, HTTPException) as error:
+            parser.exit(1, f"btm train {args.action}: {error}\n")
+        return
     if args.action == "list":
         for name, (uri, digest) in RELEASES.items():
             print(f"{name}  {uri}  SHA-256 {digest}")
@@ -46,19 +135,23 @@ def main() -> None:
         parser.error("--periods and --states require --location")
     if args.action == "fetch" and args.workers < 1:
         parser.error("--workers must be positive")
-    unfiltered = args.path is None and args.location is None and not args.metadata_only
     try:
+        schedule = TrainingSchedule.load(args.config) if args.config else None
         release = open_release(
             args.release, sha256=args.sha256, cache=args.cache, offline=args.offline
         )
-        selection = release.select(
-            paths=args.path or (),
-            location=args.location,
-            periods=args.periods or (),
-            states=args.states or (),
-            metadata_only=args.metadata_only,
-            all_files=args.all or (args.action == "inspect" and unfiltered),
-        )
+        if schedule is not None or args.training or args.smoke:
+            selection = release.training(schedule=schedule, smoke=args.smoke)
+        else:
+            unfiltered = args.path is None and args.location is None and not args.metadata_only
+            selection = release.select(
+                paths=args.path or (),
+                location=args.location,
+                periods=args.periods or (),
+                states=args.states or (),
+                metadata_only=args.metadata_only,
+                all_files=args.all or (args.action == "inspect" and unfiltered),
+            )
         print(f"Manifest SHA-256 {release.sha256}")
         count = len(selection.files)
         noun = "file" if count == 1 else "files"

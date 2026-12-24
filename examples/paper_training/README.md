@@ -1,4 +1,8 @@
-# Paper training recipe
+# Original paper training recipe
+
+These scripts replay the historical v1 fits and seasonal assessment.
+For the revised station holdout and the installed `btm train` command,
+see [Training the hourly surrogates](../../docs/training.md).
 
 Inspect the 24 model configurations, build a fresh network, or trace the training and evaluation code. Run these commands from the library root with Python 3.13 and [uv](https://docs.astral.sh/uv/).
 

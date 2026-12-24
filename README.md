@@ -30,7 +30,10 @@ peak_kw = year.electricity_kw.sum(dim=0).max()
 - [Training](docs/training.md) describes the architecture comparison, fitting inputs, loss and evaluation.
 - [Research datasets](docs/datasets.md) shows how to inspect a pinned manifest and fetch selected files with `btm data` or Python.
 
-The [paper training recipe](examples/paper_training/README.md) includes the model definitions, training entry point and evaluation code. Inspect all 24 configurations without downloading data. You can initialize a model using normalization parameters from an example checkpoint. Fitting and evaluation require separate, prepared simulation data.
+Run `btm train list` to inspect all 24 configurations offline. The
+[seasonal training guide](docs/training.md) covers verified inputs, a small
+smoke fit and a complete run. The [original scripts](examples/paper_training/README.md)
+remain available for replay with the v1 training data.
 
 ## Development
 

@@ -9,6 +9,8 @@ import pytest
 
 from building_timeseries_modeling import _downloads, cli
 from building_timeseries_modeling.releases import open_release
+from building_timeseries_modeling.training.schedule import TrainingSchedule
+from building_timeseries_modeling.training.selection import SelectionPolicy, plan_assignments
 
 
 def digest(data):
@@ -72,6 +74,74 @@ def test_training_reuse_and_offline_verification(tmp_path, monkeypatch):
     (base / path).write_bytes(blobs[path])
     release.select(all_files=True).fetch(workers=1)
     assert (root / path).read_bytes() == b"sample"
+
+
+def test_revised_training_selects_before_download(tmp_path, monkeypatch):
+    dry = "controls/transforms.pt"
+    small = "future/small.parquet"
+    large = "future/full.parquet"
+    files = [entry(name, b"x", source="v1/" + name) for name in (dry, small, large)]
+    body = dict(schema_version=2, files=files, smoke_paths=[dry, small])
+    source, pin = manifest(tmp_path / "v2", body)
+    monkeypatch.setenv("BTM_CACHE", str(tmp_path / "cache"))
+    release = open_release(source, sha256=pin)
+    assert [f.path for f in release.training(dry_run=True).files] == [dry]
+    assert [f.path for f in release.training(smoke=True).files] == [dry, small]
+    assert len(release.training().files) == 3
+    with pytest.raises(ValueError):
+        release.training(dry_run=True, smoke=True)
+    for bad in ([small], [dry, "missing"], [dry, dry]):
+        source, pin = manifest(tmp_path / "v2", dict(body, smoke_paths=bad))
+        with pytest.raises(ValueError, match="training selection"):
+            open_release(source, sha256=pin)
+
+
+def test_one_catalog_supports_short_long_and_reseeded_fits(tmp_path):
+    common = "controls/transforms.pt"
+    puma = "G13001002"
+    policy = SelectionPolicy()
+    branches = {}
+    for leaf in policy.leaves():
+        if leaf.source == "current":
+            paths = {f"current/metadata/upgrade={leaf.upgrade}.parquet"}
+            for folder in ("statistics", "windows"):
+                paths.add(f"current/{folder}/state=GA/upgrade={leaf.upgrade}/puma={puma}.parquet")
+        else:
+            base = f"future/puma={puma}"
+            branch = f"period={leaf.period}/state_kind={leaf.state_kind}/track={leaf.track}"
+            paths = {
+                f"{base}/states.parquet",
+                f"{base}/statistics.parquet",
+                f"{base}/{branch}/windows.parquet",
+                f"{base}/{branch}/index.parquet",
+            }
+        branches[leaf.leaf_id] = paths
+
+    catalog = {common}.union(*branches.values())
+    body = {
+        "schema_version": 2,
+        "files": [entry(p, p.encode(), source="v1/" + p) for p in sorted(catalog)],
+        "smoke_paths": [common],
+        "training": {"common_paths": [common], "puma_states": {puma: "GA"}},
+    }
+    source, pin = manifest(tmp_path / "v2", body)
+    release = open_release(source, sha256=pin, cache=tmp_path / "cache")
+
+    def selection(schedule):
+        expected = {common}
+        for rotation in range(schedule.rotations):
+            plan = plan_assignments([puma], policy, seed=schedule.seed, residency=rotation)
+            expected.update(branches[plan.rows.leaf_id.iloc[0]])
+        actual = {f.path for f in release.training(schedule=schedule).files}
+        assert actual == expected
+        return actual
+
+    pilot = selection(TrainingSchedule(refresh_every_epochs=10, stop_after=21))
+    assert pilot == selection(TrainingSchedule(stop_after=51))
+    default = {f.path for f in release.training().files}
+    assert pilot < default < selection(TrainingSchedule(epochs=600)) < catalog
+    assert default != selection(TrainingSchedule(seed=42))
+    assert {f.path for f in release.select(all_files=True).files} == catalog
 
 
 def test_select_reference_partitions(tmp_path, monkeypatch):

@@ -20,8 +20,8 @@ btm data fetch energy-ai-v1 --path current/windows/state=AL/upgrade=0/puma=G0100
 ```
 
 Inspection reads the manifest only. Selection sizes include all logical
-files before cache reuse. The training manifest is about 54 MB and the
-full dataset is about 321 GB. Repeat `--path` for multiple exact paths.
+files before cache reuse. The original v1 training manifest is about 54 MB
+and its full dataset is about 321 GB. Repeat `--path` for multiple exact paths.
 Use `--all` for a complete download. Fetch prints the local data root.
 A complete training root is suitable for the
 [paper training scripts](../examples/paper_training/README.md).
@@ -36,6 +36,41 @@ print(selection.size)
 root = selection.fetch()
 print(root / name)
 ```
+
+## Revised training inputs
+
+The [installed training recipe](training.md) uses a separate, pinned v2
+manifest with every compacted partition. The loader selects files for
+each run before starting optimization. Use `--all` for the entire v2
+release, `--training` for the default schedule and `--config` for a
+[custom schedule](training.md#change-the-training-schedule). With the same
+seed and refresh interval, a longer schedule adds only the files needed for
+later rotations. All 24 models share the same inputs at a given schedule.
+
+| Selection | Rotations | Logical size before cache reuse |
+| --- | ---: | ---: |
+| Entire revised release | All available partitions | 311.48 GB |
+| Default 300 epochs, refresh every 25 | 12 | 62.07 GB |
+| 600 epochs, refresh every 25 | 24 | 93.88 GB |
+| Stop after 21 epochs, refresh every 10 | 3 | 22.71 GB |
+| Stop after 51 epochs, refresh every 25 | 3 | 22.71 GB |
+| Two-PUMA smoke fit | 1 bounded | 126.31 MB |
+
+These sizes use decimal units and exclude the shared 83 MB manifest.
+The counts use seed 20261103. The original seasonal test panel remains
+available separately in v1. Only the revised split and transforms apply
+to the training examples below.
+
+```sh
+btm data inspect "$manifest" --sha256 "$pin" --smoke
+btm data fetch "$manifest" --sha256 "$pin" --smoke
+btm data inspect "$manifest" --sha256 "$pin" --training
+btm data inspect "$manifest" --sha256 "$pin" --config long.toml
+```
+
+You can then run `btm train fit` with the same release and `--smoke --offline`.
+In Python, use `release.training(smoke=True)`, `release.training(dry_run=True)`
+or `release.training()` to select the same files as the command line.
 
 ## Full-year references
 

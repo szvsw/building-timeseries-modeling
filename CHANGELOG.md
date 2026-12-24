@@ -7,6 +7,10 @@ Release numbers use the [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- List and fit all 24 model configurations with `btm train`. The revised
+  recipe supports selective smoke downloads, development diagnostics and
+  a fixed terminal checkpoint.
+
 - Read individual EnergyPlus dwelling-years and inspect source masks, audited
   thermal zeros and quality flags through `evaluation.References`.
 - Inspect and fetch selected research files with `btm data` or Python. Verify

@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from ._downloads import Cache, location
 from .assets import cache_directory
+from .training.schedule import TrainingSchedule
 
 # Only released manifests belong here. The original training release requires S3 access.
 RELEASES = {
@@ -91,6 +92,40 @@ def _choices(values: Sequence[str], allowed: set[str]) -> set[str]:
 
 
 @dataclass(frozen=True)
+class _TrainingIndex:
+    """Shared inputs and the fitting geography, independent of any particular fit."""
+
+    puma_states: dict[str, str]
+    common_paths: tuple[str, ...]
+
+    def paths(self, schedule: TrainingSchedule) -> list[str]:
+        # Share the actual PUMA draws with MixedPresentation. Changing model size,
+        # context length or training device never changes the data selection.
+        from .training.selection import SelectionPolicy, plan_assignments
+
+        policy = SelectionPolicy()
+        needed = set(self.common_paths)
+        for rotation in range(schedule.rotations):
+            rows = plan_assignments(
+                self.puma_states, policy, seed=schedule.seed, residency=rotation
+            ).rows
+            for puma, leaf in zip(rows.puma, rows.leaf_id, strict=True):
+                if leaf.startswith("current/"):
+                    upgrade = leaf.removeprefix("current/")
+                    state = self.puma_states[puma]
+                    needed.add(f"current/metadata/{upgrade}.parquet")
+                    for kind in ("windows", "statistics"):
+                        needed.add(f"current/{kind}/state={state}/{upgrade}/puma={puma}.parquet")
+                else:
+                    base = f"future/puma={puma}/"
+                    branch = leaf.removeprefix("future/")
+                    needed.update(base + n for n in ("states.parquet", "statistics.parquet"))
+                    needed.add(f"{base}{branch}/index.parquet")
+                    needed.add(f"{base}{branch}/windows.parquet")
+        return sorted(needed)
+
+
+@dataclass(frozen=True)
 class Release:
     """A pinned manifest. Select a subset explicitly before transferring data."""
 
@@ -99,6 +134,34 @@ class Release:
     _base: str | Path
     _cache: Cache
     _hourly: bool
+    _smoke_paths: tuple[str, ...] = ()
+    _training_index: _TrainingIndex | None = None
+
+    def training(
+        self,
+        *,
+        schedule: TrainingSchedule | None = None,
+        smoke: bool = False,
+        dry_run: bool = False,
+    ) -> Selection:
+        """Plan a fit's inputs without opening partitions. Defaults to the paper schedule.
+
+        Pass the same schedule to train(). Use select(all_files=True) for the
+        complete release, including partitions unused by this schedule.
+        """
+        if not self._smoke_paths:
+            raise ValueError("Expected a revised training release with a smoke selection")
+        if sum((smoke, dry_run, schedule is not None)) > 1:
+            raise ValueError("Choose one of smoke, dry_run or a schedule")
+        if dry_run:
+            return self.select(paths=["controls/transforms.pt"])
+        if smoke:
+            return self.select(paths=self._smoke_paths)
+        if self._training_index is None:
+            if schedule is not None:
+                raise ValueError("This fixed selection has no training index for custom schedules")
+            return self.select(all_files=True)
+        return self.select(paths=self._training_index.paths(schedule or TrainingSchedule()))
 
     def select(
         self,
@@ -174,7 +237,9 @@ def _unique(pairs: list[tuple[str, object]]) -> dict:
     return result
 
 
-def _parse(data: bytes) -> tuple[tuple[ReleaseFile, ...], bool, bool]:
+def _parse(
+    data: bytes,
+) -> tuple[tuple[ReleaseFile, ...], bool, bool, tuple[str, ...], _TrainingIndex | None]:
     manifest = json.loads(data, object_pairs_hook=_unique)
     if not isinstance(manifest, dict) or not manifest.get("files"):
         raise ValueError("Expected a nonempty release manifest")
@@ -244,7 +309,41 @@ def _parse(data: bytes) -> tuple[tuple[ReleaseFile, ...], bool, bool]:
             key = key.rsplit("/", 1)[0]
             if key in seen:
                 raise ValueError(f"Conflicting file and directory paths: {key}")
-    return tuple(files), hourly, shared
+    smoke = manifest.get("smoke_paths", [])
+    if not isinstance(smoke, list) or any(not isinstance(p, str) for p in smoke):
+        raise ValueError("Expected a list of smoke paths")
+    if smoke and (
+        version != 2
+        or len(set(smoke)) != len(smoke)
+        or not set(smoke) <= {file.path for file in files}
+        or "controls/transforms.pt" not in smoke
+        or any(file.path.startswith("panels/test/") for file in files)
+    ):
+        raise ValueError("Inconsistent revised training selection")
+    index = None
+    if "training" in manifest:
+        training = manifest["training"]
+        if not smoke or not isinstance(training, dict):
+            raise ValueError("Expected a revised training manifest")
+        states = training["puma_states"]
+        common = training["common_paths"]
+        if (
+            not isinstance(states, dict)
+            or not states
+            or not all(
+                re.fullmatch(r"[A-Za-z0-9]+", k)
+                and isinstance(v, str)
+                and re.fullmatch("[A-Z]{2}", v)
+                for k, v in states.items()
+            )
+            or not isinstance(common, list)
+            or not all(isinstance(p, str) for p in common)
+            or "controls/transforms.pt" not in common
+            or not set(common) <= {file.path for file in files}
+        ):
+            raise ValueError("Inconsistent training geography or common paths")
+        index = _TrainingIndex(states, tuple(common))
+    return tuple(files), hourly, shared, tuple(smoke), index
 
 
 def open_release(
@@ -284,7 +383,7 @@ def open_release(
         source = Path(source).absolute()
         base = source.parent
     try:
-        files, hourly, shared = _parse(store.read_manifest(source))
+        files, hourly, shared, smoke, index = _parse(store.read_manifest(source))
     except (KeyError, TypeError) as exc:
         raise ValueError(f"Invalid release entry: {exc}") from exc
     if shared:
@@ -294,4 +393,4 @@ def open_release(
             base = base.rsplit("/", 1)[0]
         else:
             base = base.parent
-    return Release(sha256, files, base, store, hourly)
+    return Release(sha256, files, base, store, hourly, smoke, index)

@@ -243,6 +243,7 @@ def draw_windows(
     residency: int,
     epoch: int,
     stream: Literal["training", "normalization"] = "training",
+    cpu_sampling: bool = False,
 ) -> WindowDraw:
     """Uniform replacement draws per leaf, then one shuffle using a private generator.
 
@@ -250,6 +251,8 @@ def draw_windows(
     Every positive-probability pool is required, even when rounding gives it zero
     draws. Callers set the natural budget to four times admitted observations or
     use an explicit matched-benchmark budget. Anchors are selected subsequently.
+    With cpu_sampling, generate offsets and the permutation on the CPU regardless
+    of accelerator type. The pools and returned indices stay on their device.
     """
     required = {leaf.leaf_id for leaf in policy.leaves()}
     missing = sorted(leaf for leaf in required if leaf not in pools or pools[leaf].numel() == 0)
@@ -265,14 +268,16 @@ def draw_windows(
     quotas = example_quotas(
         policy, count, seed=stable_seed(seed, stream, residency, epoch, "quota")
     )
-    generator = torch.Generator(device=device).manual_seed(
+    rng_device = torch.device("cpu") if cpu_sampling else device
+    generator = torch.Generator(device=rng_device).manual_seed(
         stable_seed(seed, stream, residency, epoch, "windows")
     )
-    draws = {
-        leaf: pools[leaf][torch.randint(len(pools[leaf]), (n,), device=device, generator=generator)]
-        for leaf, n in quotas.items()
-    }
-    joined = torch.cat(list(draws.values()))
-    indices = joined[torch.randperm(count, device=device, generator=generator)]
+    draws = []
+    for leaf, n in quotas.items():
+        offsets = torch.randint(len(pools[leaf]), (n,), device=rng_device, generator=generator)
+        draws.append(pools[leaf][offsets.to(device)])
+    joined = torch.cat(draws)
+    order = torch.randperm(count, device=rng_device, generator=generator)
+    indices = joined[order.to(device)]
     by_leaf = dict(zip(quotas, joined.split(list(quotas.values())), strict=True))
     return WindowDraw(indices, quotas, by_leaf, {leaf: len(pool) for leaf, pool in pools.items()})
