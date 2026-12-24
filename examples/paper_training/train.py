@@ -167,7 +167,7 @@ def fit_cell(
     )
     training = training_config(smoke=smoke, pilot=pilot)
     recipe = {
-        "cell": cell.record(),
+        "cell": cell.record(legacy=True),
         "smoke": smoke,
         "pilot": pilot,
         "seed": SEED,
@@ -263,7 +263,7 @@ def main() -> None:
             args.data_root / "controls/transforms.pt", weights_only=True, map_location="cpu"
         )
         build_cell(cell, transforms)
-        print(json.dumps(cell.record()))
+        print(json.dumps(cell.record(legacy=True)))
         return
     if args.output is None:
         parser.error("--output is required for training")

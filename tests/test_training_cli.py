@@ -11,6 +11,25 @@ from building_timeseries_modeling.training import recipe
 from building_timeseries_modeling.training.schedule import TrainingSchedule
 
 
+def test_short_names_and_model_ids_select_the_same_architectures(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["btm", "train", "list"])
+    cli.main()
+    rows = [line.split()[:2] for line in capsys.readouterr().out.splitlines()]
+    assert len(rows) == len({short for _, short in rows}) == 24
+    assert ["h24-ff-encoders-heads", "FF-EH-24-L"] in rows
+    assert ["h08-gru-backbone-quarter", "GRU-JH-08-S"] in rows
+
+    fit = Mock(return_value={})
+    monkeypatch.setattr(recipe, "train", fit)
+    for name, short in rows:
+        for label in (name, short):
+            args = ["btm", "train", "fit", "--model", label, "--dry-run", "--data-root", "."]
+            monkeypatch.setattr(sys, "argv", args)
+            cli.main()
+            cell = fit.call_args.args[0]
+            assert (cell.name, cell.short_name) == (name, short)
+
+
 def test_config_drives_inspection_fetch_and_fit(tmp_path: Path, monkeypatch):
     config = tmp_path / "pilot.toml"
     config.write_text("epochs = 300\nrefresh_every_epochs = 10\nstop_after = 21\n")

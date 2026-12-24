@@ -58,4 +58,4 @@ if __name__ == "__main__":
     elif args.output:
         parser.error("--output requires --export-transforms")
     else:
-        print(json.dumps([cell.record() for cell in MATRICES[args.size]], indent=2))
+        print(json.dumps([cell.record(legacy=True) for cell in MATRICES[args.size]], indent=2))

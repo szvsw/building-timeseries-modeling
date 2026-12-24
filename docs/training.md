@@ -15,11 +15,13 @@ for cache locations and the optional S3 extra.
 ```sh
 btm train list
 btm data inspect "$manifest" --sha256 "$pin" --smoke
-btm train fit --model h24-ff-encoders-heads --release "$manifest" --sha256 "$pin" --dry-run
-btm train fit --model h24-ff-encoders-heads --release "$manifest" --sha256 "$pin" --smoke --output runs/ff24-smoke
+btm train fit --model FF-EH-24-L --release "$manifest" --sha256 "$pin" --dry-run
+btm train fit --model FF-EH-24-L --release "$manifest" --sha256 "$pin" --smoke --output runs/ff24-smoke
 ```
 
-Listing works offline. The dry run needs only the normalization file after
+Listing works offline. Pass either the model ID (`h24-ff-encoders-heads`)
+or its [short name](#comparing-architectures) (`FF-EH-24-L`) to `--model`.
+The dry run needs only the normalization file after
 opening the manifest. The smoke run starts a fresh model on CPU by default.
 It selects two small fitting PUMAs, one current and one future, using the
 split alone. It reads up to 16 baseline dwellings per PUMA, performs two
@@ -121,8 +123,19 @@ status = train(
 
 ## Comparing architectures
 
-Each row in [the model matrix](../src/building_timeseries_modeling/training/matrix.py) specifies
-three choices. The **cell index** identifies the same combination in both sizes.
+Each short name identifies four choices in the
+[model matrix](../src/building_timeseries_modeling/training/matrix.py).
+For example, `GRU-JH-08-S` uses recurrence, a joint head, eight hours of
+weather and schedules, and the smaller parameter budget.
+
+| Field | Codes |
+| --- | --- |
+| Temporal architecture | `FF` feedforward or `GRU` recurrent |
+| Inputs and outputs | `JH` joint linear head without separate encoders or `EH` separate input encoders and specialized target heads |
+| Forcing history | `01`, `08` or `24` hours including the predicted hour |
+| Size | `L` large (full) or `S` small (quarter) |
+
+The **cell index** identifies the same combination in both sizes.
 
 | Forcing history | Feedforward | Feedforward with encoders and heads | GRU | GRU with encoders and heads |
 | --- | ---: | ---: | ---: | ---: |
@@ -136,10 +149,14 @@ a gated recurrent unit (GRU) with 128 hidden units. Its state carries across
 hours within each sequence and resets at the start of the next one. Neither
 observed nor predicted physical outputs feed back into the GRU.
 
-The first hidden layer's width varies across cells to keep parameter counts
-similar within a size. The full models have about 4.46 million parameters.
-The quarter-size models have about 1.11 million. Both sizes keep the same
-network depth, GRU state size and time resolution.
+Both sizes keep the same depth, GRU state size and time resolution. The
+first backbone layer's width varies to match a target of 4,455,094 trainable
+parameters for large models and one quarter of that for small ones. Each
+additional unit adds one weight per input, one per unit in the next layer,
+one bias and two layer normalization parameters. Solve for the width at the
+target count, round to the nearest multiple of 32 (large) or 8 (small) and
+apply a minimum of 128. This reproduces all 24 fixed widths. Training uses
+the recorded widths and verifies each model's exact trainable count.
 
 ## Prepared inputs
 
@@ -211,7 +228,9 @@ The revised run ends after fitting. Scientific testing uses the separate
 full-year references. For the original seasonal test and GRU restart
 comparison, use the [v1 scripts](../examples/paper_training/README.md).
 
-Check `status.json` for completion and the terminal file digests.
+Check `status.json` for completion and the terminal file digests. Its
+`cell` and `short_name` fields identify the architecture. The same pair
+appears in `recipe.json` under `cell.name` and `cell.short_name`.
 `predictor.pt` contains the fitted predictor. The numbered checkpoints
 also retain training state. `recipe.json` records the data bindings, model,
 sampling, software and device settings. `history.jsonl` holds optimizer

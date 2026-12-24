@@ -274,6 +274,7 @@ def _fit(
         terminal = json.loads(deque(stream, maxlen=1).pop())
     return {
         "cell": cell.name,
+        "short_name": cell.short_name,
         "smoke": smoke,
         "completed_epoch": result.selected_epoch,
         "schedule": schedule.model_dump(),

@@ -15,9 +15,9 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     training = commands.add_parser("train", help="Inspect and run the seasonal training recipe")
     fits = training.add_subparsers(dest="action", required=True)
-    fits.add_parser("list", help="List the 24 model IDs and parameter counts offline")
+    fits.add_parser("list", help="List the 24 model IDs, short names and parameter counts offline")
     fit = fits.add_parser("fit", help="Train one model in a fresh directory", allow_abbrev=False)
-    fit.add_argument("--model", required=True, help="Model ID from btm train list")
+    fit.add_argument("--model", required=True, help="Model ID or short name from btm train list")
     inputs = fit.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--release", help="Revised release name, manifest path or URI")
     inputs.add_argument("--data-root", type=Path, help="Already prepared, trusted local inputs")
@@ -74,13 +74,14 @@ def _parser() -> argparse.ArgumentParser:
 def _train(args: argparse.Namespace) -> None:
     from .training.recipe import MATRICES, train
 
-    models = {cell.name: cell for cells in MATRICES.values() for cell in cells}
+    cells = [cell for group in MATRICES.values() for cell in group]
     if args.action == "list":
-        for cell in models.values():
-            print(f"{cell.name:<34} {cell.parameters:>9,} parameters")
+        for cell in cells:
+            print(f"{cell.name:<34} {cell.short_name:<12} {cell.parameters:>9,} parameters")
         return
+    models = {key: cell for cell in cells for key in (cell.name, cell.short_name)}
     if args.model not in models:
-        raise ValueError("Unknown model ID. See btm train list")
+        raise ValueError("Unknown model ID or short name. See btm train list")
     if not args.dry_run:
         if args.output is None or args.output.exists():
             raise ValueError("Use --output with a fresh directory")

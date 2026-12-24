@@ -30,10 +30,21 @@ class Cell:
         name = f"h{self.history_hours:02d}-{model}-{branches}"
         return name if self.size == "full" else f"{name}-{self.size}"
 
-    def record(self) -> dict:
+    @property
+    def short_name(self) -> str:
+        """Paper label for the architecture, independent of weights and rollout settings."""
+        model = "GRU" if self.gru else "FF"
+        branches = "EH" if self.encoders_and_heads else "JH"
+        size = {"full": "L", "quarter": "S"}[self.size]
+        return f"{model}-{branches}-{self.history_hours:02d}-{size}"
+
+    def record(self, *, legacy: bool = False) -> dict:
+        """Describe the cell, optionally preserving the original v1 recipe format."""
         fields = asdict(self)
         if self.size == "full":
             del fields["size"]  # Preserve the original release's recipe and dry-run contract.
+        if not legacy:
+            fields["short_name"] = self.short_name
         return {"name": self.name, **fields}
 
     def spec(self, layout: StaticLayout) -> PredictorSpec:
