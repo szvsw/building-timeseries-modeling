@@ -2,14 +2,18 @@
 
 import hashlib
 import json
+import logging
 import struct
 import time
 import zlib
 from collections.abc import Callable
+from email.utils import parsedate_to_datetime
 from http.client import IncompleteRead
 from pathlib import Path
+from random import SystemRandom
 from tempfile import TemporaryDirectory
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 import numpy as np
@@ -24,6 +28,9 @@ from ..resstock.expansion import ACTIVITY_NAMES
 OEDI = "https://oedi-data-lake.s3.amazonaws.com/"
 QUARTERS = pd.date_range("2018-01-01 00:15", periods=35040, freq="15min")
 DRIVERS = (*ACTIVITY_NAMES, "occupants")
+_LOG = logging.getLogger(__name__)
+_JITTER = SystemRandom()
+_ATTEMPTS = 6
 
 
 def digest(path: Path) -> str:
@@ -150,12 +157,26 @@ def normalize(raw: bytes) -> bytes:
     return b"".join(lines)
 
 
-def _range(uri: str, start: int, stop: int, size: int) -> bytes:
+def _retry_after(value: str | None) -> float:
+    """Read Retry-After in seconds or as an HTTP date. Ignore malformed hints."""
+    if not value:
+        return 0
+    value = value.strip()
+    if value.isascii() and value.isdigit():
+        return float(value)
+    try:
+        return max(0, parsedate_to_datetime(value).timestamp() - time.time())
+    except (ValueError, OSError, OverflowError):
+        return 0
+
+
+def _range(uri: str, start: int, stop: int, size: int, member: str) -> bytes:
     """Bound the response even if a multi-GB archive host ignores the Range header."""
     request = Request(
         uri, headers={"Range": f"bytes={start}-{stop}", "Accept-Encoding": "identity"}
     )
-    for attempt in range(3):
+    source = f"{urlsplit(uri).hostname} member {member!r} bytes {start}-{stop}"
+    for attempt in range(1, _ATTEMPTS + 1):
         try:
             with urlopen(request, timeout=90) as response:
                 if (
@@ -163,17 +184,37 @@ def _range(uri: str, start: int, stop: int, size: int) -> bytes:
                     or response.status != 206
                     or response.headers["Content-Range"] != f"bytes {start}-{stop}/{size}"
                 ):
-                    raise ValueError(f"Expected a byte range of the pinned weather archive: {uri}")
+                    raise ValueError(
+                        f"Expected a byte range of the pinned weather archive: {source}"
+                    )
                 payload = response.read(stop - start + 2)
                 if len(payload) != stop - start + 1:
                     raise ConnectionError("Truncated weather range")
                 return payload
-        except (HTTPError, ConnectionError, IncompleteRead, TimeoutError) as exc:
-            if attempt == 2 or (
-                isinstance(exc, HTTPError) and exc.code not in (429, 500, 502, 503, 504)
-            ):
+        except (URLError, ConnectionError, IncompleteRead, TimeoutError) as exc:
+            context = f"Weather download {source}, attempt {attempt}/{_ATTEMPTS}"
+            exc.add_note(context)
+            minimum = 0.0
+            if isinstance(exc, HTTPError):
+                exc.close()
+                if exc.code not in (408, 429, 500, 502, 503, 504):
+                    raise
+                minimum = _retry_after(exc.headers.get("Retry-After") if exc.headers else None)
+                reason = f"HTTP {exc.code}"
+            else:
+                cause = exc.reason if isinstance(exc, URLError) else exc
+                if not isinstance(cause, (ConnectionError, IncompleteRead, TimeoutError)):
+                    raise
+                reason = type(cause).__name__
+            if attempt == _ATTEMPTS:
                 raise
-            time.sleep(2**attempt)
+            if minimum > 120:
+                exc.add_note("Retry-After exceeds 120 seconds. Leaving this request for later.")
+                raise
+            base = 2**attempt
+            delay = min(120, max(minimum, base) + _JITTER.uniform(0, base))
+            _LOG.warning("%s failed (%s). Retrying in %.1f s", context, reason, delay)
+            time.sleep(delay)
     raise AssertionError("Unexpected retry exhaustion")
 
 
@@ -195,7 +236,7 @@ def weather_file(path: Path, row: pd.Series) -> None:
     name = row.member.encode()
     # One range includes the local ZIP header and at most 65535 bytes of extra fields.
     stop = min(start + 30 + len(name) + 65535 + length, size) - 1
-    block = _range(row.archive_url, start, stop, size)
+    block = _range(row.archive_url, start, stop, size, row.member)
     signature, _, flags, method, _, _, _, _, _, n, extra = struct.unpack_from("<4s5H3I2H", block)
     if signature != b"PK\x03\x04" or flags != 0 or method != 8 or block[30 : 30 + n] != name:
         raise ValueError("Unexpected ZIP member identity or compression")

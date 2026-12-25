@@ -23,6 +23,9 @@ Release numbers use the [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Projected weather downloads retry temporary failures up to five times,
+  with randomized exponential backoff and support for `Retry-After`.
+  Errors identify the archive host and weather file.
 - `Surrogate.predict()` now batches up to 128 schedule realizations on CUDA
   and 32 on CPU, with 512 hours per network pass. The previous limits remain
   available through `batch_size=8, chunk_hours=168`.
