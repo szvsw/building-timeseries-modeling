@@ -116,7 +116,9 @@ Predictions use the fixed 2018 local-standard calendar. An EPW must provide one 
 - Power outputs are hourly means in kW. Summing over complete hours yields kWh. Delivered heating and cooling are thermal loads. Indoor temperature is in °C. Raw model outputs are retained, including small negative estimates.
 - A second schedule realization adds a schedule axis before the hour. Repeated schedules for a single dwelling have dimensions `(schedule, hour)`. Stock trials keep both trial and building axes. Sum simultaneous demand over buildings within each trial. Summarize alternative realizations separately.
 
-Named tensors stay on the device selected by `Surrogate.load(..., device="cuda")` or the CPU default. Use `to_frame()` or `to_xarray()` for CPU analysis, installing xarray separately for the latter. `batch_size` limits schedule preparation and `chunk_hours` limits each network pass. Returned tensors still contain all requested outputs.
+Named tensors stay on the device selected by `Surrogate.load(..., device="cuda")` or the CPU default. Use `to_frame()` or `to_xarray()` for CPU analysis, installing xarray separately for the latter.
+
+`Surrogate.predict()` processes up to 128 schedule realizations per batch on CUDA and 32 on CPU. Each network pass covers up to 512 hours. For lower memory use, try `model.predict(buildings, schedules, batch_size=8, chunk_hours=168)`. Either limit can be set independently. They control intermediate memory. The returned tensor still contains all requested hours and realizations.
 
 ## Artifact access
 
