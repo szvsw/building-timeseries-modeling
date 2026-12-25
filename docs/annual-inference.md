@@ -29,6 +29,12 @@ recorded workflow requires access to those two resources. Neither is bundled
 in the wheel. See [Research datasets](datasets.md) for the cache and release
 verification conventions. Keep trusted SHA-256 pins separately from downloads.
 
+With access to the `hourly-models-v1` S3 release, use
+`--checkpoints hourly-models-v1` in place of both checkpoint arguments
+below, or pass `checkpoints="hourly-models-v1"` to `infer`. The package
+pins the manifest, fetches just the selected predictors and records the
+pin in the output manifest. A conflicting explicit checksum fails.
+
 ```sh
 btm train list
 btm evaluate infer --release "$references" --sha256 "$reference_pin" \

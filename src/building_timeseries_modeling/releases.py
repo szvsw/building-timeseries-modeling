@@ -13,8 +13,12 @@ from ._downloads import Cache, location
 from .assets import cache_directory
 from .training.schedule import TrainingSchedule
 
-# Only released manifests belong here. The original training release requires S3 access.
+# Registered manifests may require authenticated S3 access.
 RELEASES = {
+    "hourly-models-v1": (
+        "s3://building-timeseries-modeling/releases/hourly-models-v1/manifest.json",
+        "63c009dd8608302ba8f242866696f73fb7404453fe0deca1d3ad1e7b813c3c6d",
+    ),
     "energy-ai-v1": (
         "s3://building-timeseries-modeling/releases/energy-ai-v1/manifest.json",
         "5493aba7a0abf5e7dd8354f6ebaaf31d41508eb6354e81d0a087c6e64f8a2249",

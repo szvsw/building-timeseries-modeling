@@ -1,5 +1,7 @@
 """Recorded annual selection, streaming, saved outputs and failure behavior."""
 
+import hashlib
+import json
 from contextlib import nullcontext
 from types import SimpleNamespace
 
@@ -123,6 +125,37 @@ def test_prediction_only_replay_and_subset(panel):
     assert run.read(GRU, key).shape == (8760, 7)
     with pytest.raises(ValueError, match="No summaries"):
         run.summaries(GRU)
+
+
+def test_registered_collection_records_pin(panel):
+    opts, _, _ = panel
+    opts["checkpoints"] = "hourly-models-v1"
+    run = annual.infer(**opts, models=[FF], case_ids=["b1-current-baseline"])
+    assert run.manifest["checkpoint_manifest_sha256"] == annual.RELEASES["hourly-models-v1"][1]
+
+
+def test_registered_collection_selects_one_predictor_and_rejects_wrong_pin(tmp_path, monkeypatch):
+    alias = "hourly-models-v1"
+    cell = annual._ALIASES[FF]
+    path = tmp_path / f"{cell.name}.pt"
+    path.write_bytes(b"test")
+    item = dict(path=path.name, size=4, sha256=hashlib.sha256(b"test").hexdigest())
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps(dict(schema_version=1, files=[item])))
+    pin = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    monkeypatch.setitem(annual.RELEASES, alias, (str(manifest), pin))
+    monkeypatch.setattr(
+        annual,
+        "_load",
+        lambda c, f, d: SimpleNamespace(
+            record={"bytes": f.read_bytes()}, spec=SimpleNamespace(layout=())
+        ),
+    )
+    args = ([cell], "cpu", tmp_path / "cache", False)
+    with pytest.raises(ValueError, match="differs from the registered"):
+        annual._models(alias, "0" * 64, *args)
+    loaded = annual._models(alias, None, *args)
+    assert loaded[cell.name].record["bytes"] == b"test"
 
 
 def test_incomplete_run_has_no_manifest(panel, monkeypatch):

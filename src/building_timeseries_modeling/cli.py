@@ -22,7 +22,7 @@ def _parser() -> argparse.ArgumentParser:
     inference.add_argument(
         "--checkpoints",
         required=True,
-        help="Local directory of <model-id>.pt files, one predictor, or a pinned manifest",
+        help="Registered model collection, local model directory, predictor or pinned manifest",
     )
     inference.add_argument("--checkpoint-sha256", help="SHA-256 of the checkpoint manifest")
     inference.add_argument("--location", required=True, help="Construction AMY ID or all")

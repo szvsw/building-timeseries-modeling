@@ -17,7 +17,7 @@ from ..assets import _digest
 from ..evaluation import HourlyTargets, References
 from ..ml.artifacts import PredictorSpec, load_predictor
 from ..ml.prediction import Predictor
-from ..releases import _choices, open_release
+from ..releases import RELEASES, _choices, open_release
 from ..training.matrix import MATRICES, Cell
 from .annual_results import AnnualRun, LocationWriter, finish
 from .recorded import RecordedInputs, RecordedYear
@@ -120,8 +120,8 @@ def _models(
     cache: Path,
     offline: bool,
 ) -> dict[str, _Model]:
-    remote = isinstance(source, str) and "://" in source
-    if remote or Path(source).suffix == ".json":
+    registered_or_remote = isinstance(source, str) and (source in RELEASES or "://" in source)
+    if registered_or_remote or Path(source).suffix == ".json":
         release = open_release(source, sha256=sha256, cache=cache, offline=offline)
         source = release.select(paths=[f"{c.name}.pt" for c in cells]).fetch()
     elif sha256:
@@ -211,8 +211,9 @@ def infer(
 
     Select a historical location or "all". Batch size counts dwellings, each
     contributing up to six years. Upstream inputs share the References cache and
-    offline setting. Supply a trusted local model directory, single predictor
-    file or a pinned collection manifest. Model IDs and short names both work.
+    offline setting. Supply a registered model collection, trusted local model
+    directory, single predictor file or pinned collection manifest.
+    Model IDs and short names both work.
     Summary generation uses the audited reference view where available. Retained
     traces include all selected cases, even when a reference is unavailable.
     Setting summaries=False requires saving all requested predictions.
@@ -239,6 +240,8 @@ def infer(
         raise ValueError("No reference targets available. Save hourly predictions instead")
     cache = refs.release._cache.directory.parent
     offline = refs.release._cache.offline
+    if checkpoint_sha256 is None and isinstance(checkpoints, str) and checkpoints in RELEASES:
+        checkpoint_sha256 = RELEASES[checkpoints][1]
     loaded = _models(checkpoints, checkpoint_sha256, cells, device, cache, offline)
     spec = next(iter(loaded.values())).spec
     variant = "continuous" if reset_every_hours is None else f"reset-{reset_every_hours}h"

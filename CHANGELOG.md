@@ -7,6 +7,9 @@ Release numbers use the [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Use `--checkpoints hourly-models-v1` for the 24 revised terminal predictors.
+  Recorded replay resolves the registered manifest checksum and saves it with
+  the run. Access to the S3 collection is required.
 - List and fit all 24 model configurations by stable ID or short name with
   `btm train`. A shared schedule controls training and file selection. The
   recipe supports smoke runs, development diagnostics and a fixed terminal
