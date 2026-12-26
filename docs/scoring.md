@@ -1,7 +1,7 @@
 # Score saved annual predictions
 
 Use the directory produced by [full-year replay](annual-inference.md).
-Scoring reads local case indexes and numerical summaries. It requires no
+Summary scoring reads local case indexes and numerical summaries. It requires no
 checkpoints, hourly prediction files, network connection or GPU. Run inference
 with summaries enabled. A directory containing a single completed run works,
 as does a collection of runs one or two directories below the supplied root,
@@ -267,13 +267,12 @@ the prediction is perfect. Retain negative R² values without clipping.
   score, coverage and any requested composite or distribution tables for each named
   analysis. Individual observations are always Parquet only.
 
-Scoring combines location summaries for one configuration at a time. To
-compute quantities requiring chronological samples, select a configuration
-with retained hourly files via `PredictionCollection.runs_for` and use
-`AnnualRun.read` with matching [references](datasets.md). Examples include
-daily peaks, time since a recurrent reset and temperature exceedances. Those
-require explicit definitions of windows, thresholds or grouping and are
-outside the standard summary suite.
+For analyses that use the original hourly sequences, use a
+[retained hourly suite](scoring-hourly.md). It can share one pass across
+daily peaks, load-duration curves, reset-age diagnostics and
+[weather windows](scoring-weather.md). Separate suites handle
+[coincident demand](scoring-aggregation.md) and
+[screening from saved exposure measurements](scoring-exposure.md).
 
 ## Heat exposure and screening
 
@@ -297,12 +296,12 @@ maps the inclusive date range of installed equipment (e.g. `"equipped"`,
 `"Jul 1 - Jul 3"`, `True`) to standard hours in the recorded 2018 replay.
 The replay clock shifts calendar days 70 through 308 inclusive. To select
 the first 72 elapsed hours use
-`window = interruption_onset(indices, reference_cooling, duration=72)`.
+`window = interruption_onset(indices, reference_cooling, duration=72, prior_cooling_hours=24)`.
 Supply the full year of simulated delivered cooling, marking unknowns with
-NaN. This requires positive cooling in the preceding day and zero delivery
+NaN. This requires positive cooling in the specified prior interval and zero delivery
 throughout the interruption. Check `window.eligible` before passing
 `hours=window.hours` to `exposure`. Keep `window.reason` for exclusions.
-The prior day and requested onset must fit in the same year. Longest runs
+The prior interval and requested onset must fit in the same year. Longest runs
 never connect the end of a recorded year to its start.
 
 Use `scoring.screening` with one matched pair of derived quantities per
@@ -317,7 +316,7 @@ from building_timeseries_modeling.scoring.screening import (
 actual = [0, 3, 8, 9, 12, 15]
 predicted = [0, 4, 7, 10, 13, 12]
 scores = reconstruction(actual, predicted)
-point = operating_point(actual, predicted, violation=8, decision=7, comparator="ge")
+point = operating_point(actual, predicted, violation=8, decision=8, comparator="ge")
 matched, high_recall, curves = screening(
     actual, predicted, violations=[4, 8, 12], comparator="ge",
     recall_targets=[0.90, 0.95, 0.99], curve_violations=[8, 12],
@@ -331,10 +330,10 @@ matched, high_recall, curves = screening(
   quantities after applying the strict temperature comparison.
 * `matched` uses the same reference and decision cutoff at each row and
   reports prevalence, confusion counts, precision, recall, F1, flagged
-  fraction and average precision. Average precision uses all decision
+  fraction, average precision and ROC AUC. Average precision uses all decision
   points with the reference labels held fixed, adding ties together and
-  summing precision times the increase in recall. It is undefined when
-  only one class is present. Rates with zero denominators are undefined.
+  summing precision times the increase in recall. ROC AUC gives half
+  credit to ties. Both are undefined when only one class is present. Rates with zero denominators are undefined.
 * `high_recall` gives the smallest attainable flagged set meeting each
   requested recall. With no positives this decision is undefined.
   `curves` returns all distinct operating points for the requested fixed

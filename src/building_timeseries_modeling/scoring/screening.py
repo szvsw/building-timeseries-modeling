@@ -125,8 +125,10 @@ def screening(
     `operating_point`. No predictions are rounded or ties split.
 
     The first table uses decision = violation. Average precision sums precision
-    times the increase in recall at each group of tied predictions. It is NaN
-    if either class is absent. Rates with zero denominators are NaN.
+    times the increase in recall at each group of tied predictions. ROC AUC gives
+    each positive-negative pair one point for correct order and half for a tie,
+    averaged over pairs. Both scores are NaN if either class is absent. Rates with
+    zero denominators are NaN.
 
     The second table selects the fewest flags meeting each recall target in (0, 1].
     With no positives the decision and its metrics are missing. These decisions
@@ -167,10 +169,14 @@ def screening(
         tp = np.r_[0, np.cumsum(compare(y, level))[flagged[1:] - 1]]
         positives = int(tp[-1])
         point = _point(level, level, n, positives, flagged[i], tp[i])
-        ap = np.nan
+        ap = auc = np.nan
         if 0 < positives < n:
             ap = np.sum(np.diff(tp) * (tp[1:] / flagged[1:])) / positives
-        matched.append(dict(**point, average_precision=ap))
+            # Each newly flagged negative ranks below all earlier positives.
+            # The trapezoid gives half credit to positives in the same score group.
+            fp = flagged - tp
+            auc = np.trapezoid(tp.astype(float), fp) / (positives * (n - positives))
+        matched.append(dict(**point, average_precision=ap, roc_auc=auc))
         if positives:
             indices = np.searchsorted(tp / positives, targets)
             for target, j in zip(targets, indices, strict=True):
@@ -182,7 +188,7 @@ def screening(
         if level in curves:
             traces.append(pd.DataFrame(_point(level, decisions, n, positives, flagged, tp)))
 
-    columns = pd.Index([key for key in matched[0] if key != "average_precision"])
+    columns = pd.Index([key for key in matched[0] if key not in ("average_precision", "roc_auc")])
     return (
         pd.DataFrame(matched),
         pd.DataFrame(selected, columns=columns.insert(len(columns), "recall_target")),

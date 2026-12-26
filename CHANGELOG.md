@@ -7,6 +7,13 @@ Release numbers use the [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Score [retained hourly predictions](docs/scoring-hourly.md) by location and
+  combine results with `btm evaluate reduce`. Select daily peaks, error
+  histograms, load-duration curves, reset age and weather windows. Separate
+  suites cover coincident electricity demand and exposure screening with
+  average precision and ROC AUC. Set the prior cooling interval and minimum
+  whole-outage duration in the hourly suite. Request `best_at_recall: true`
+  to report the highest precision and F1 at each recall floor.
 - Measure indoor overheating, including consecutive exceedance hours and
   windows following scheduled cooling loss. Compare exposure totals, sweep
   classification cutoffs and inspect precision at requested recall levels

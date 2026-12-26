@@ -110,18 +110,24 @@ class Onset:
 
 
 def interruption_onset(
-    interruption: ArrayLike, reference_cooling: ArrayLike, duration: int = 72
+    interruption: ArrayLike,
+    reference_cooling: ArrayLike,
+    duration: int = 72,
+    *,
+    prior_cooling_hours: int = 24,
 ) -> Onset:
     """Select the first `duration` elapsed hours of a confirmed cooling interruption.
 
     Supply hours in onset order from `cooling_interruption` and one 8,760-hour
     reference trace of delivered cooling in kW, with missing values marked NaN.
-    Require some positive cooling in the preceding 24 hours and zero throughout
-    the full interruption. Only the preceding day and requested onset window
-    must fall within the same year, even when the full event wraps into January.
+    Require positive cooling at least once in the preceding `prior_cooling_hours`
+    and zero throughout the full interruption. The preceding hours and requested
+    onset must fit in the same year, even when the full event wraps into January.
     """
-    if isinstance(duration, bool) or not isinstance(duration, (int, np.integer)) or duration <= 0:
-        raise ValueError("Expected a positive integer duration in hours")
+    for name, value in (("duration", duration), ("prior_cooling_hours", prior_cooling_hours)):
+        if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value <= 0:
+            raise ValueError(f"Expected a positive integer {name} in hours")
+    duration, prior_cooling_hours = int(duration), int(prior_cooling_hours)
     cooling = np.asanyarray(reference_cooling)
     if cooling.shape != (_YEAR,):
         raise ValueError("Expected 8760 hourly reference cooling values")
@@ -134,9 +140,9 @@ def interruption_onset(
     if gap.size < duration:
         return Onset(empty, "too_short")
     start = int(gap[0])
-    if start < 24 or start + duration > _YEAR:
+    if start < prior_cooling_hours or start + duration > _YEAR:
         return Onset(empty, "year_boundary")
-    prior = cooling[start - 24 : start]
+    prior = cooling[start - prior_cooling_hours : start]
     during = cooling[gap]
     if any(np.ma.is_masked(x) or not np.isfinite(x).all() for x in (prior, during)):
         return Onset(empty, "incomplete_cooling")

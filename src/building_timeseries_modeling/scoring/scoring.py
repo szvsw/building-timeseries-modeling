@@ -1,13 +1,11 @@
 """Reduce saved annual summaries without loading weather, weights or hourly predictions."""
 
-import json
 import math
 import shutil
 import tempfile
 from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass
-from importlib.metadata import version
 from pathlib import Path
 
 import pandas as pd
@@ -17,6 +15,7 @@ import yaml
 from ..assets import _digest
 from ..evaluation import HourlyTargets
 from ..releases import _path
+from ._artifacts import write_manifest
 from .collection import Configuration, PredictionCollection
 from .distributions import OBSERVATION_SCHEMA, Distributions
 from .metrics import evaluate
@@ -67,14 +66,11 @@ class Results:
         manifest = dict(
             schema="scoring-results-v1",
             suite=self.suite.name,
-            library_version=version("building-timeseries-modeling"),
             specification_sha256=outputs[spec.name],
             outputs=outputs,
             **self.provenance,
         )
-        tmp = root / "manifest.tmp"
-        tmp.write_text(json.dumps(manifest, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-        tmp.replace(root / "manifest.json")
+        write_manifest(root, manifest)
 
 
 def _group_keys(table: pd.DataFrame) -> list[str]:

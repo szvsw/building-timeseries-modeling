@@ -10,6 +10,30 @@ from .releases import RELEASES, open_release
 from .training.schedule import TrainingSchedule
 
 
+def _scoring_options(scoring: argparse.ArgumentParser, reduction: argparse.ArgumentParser) -> None:
+    inputs = scoring.add_argument_group("Retained hourly predictions")
+    inputs.add_argument("--references", help="Reference release name or pinned manifest")
+    inputs.add_argument("--sha256", help="SHA-256 of an explicit reference manifest")
+    inputs.add_argument("--cache", type=Path, help="Reference and recorded input cache")
+    inputs.add_argument("--offline", action="store_true", help="Require all inputs in cache")
+    inputs.add_argument("--location", help="Construction weather ID (default all supplied sites)")
+    inputs.add_argument("--batch-size", type=int, help="Dwelling-years per read")
+    inputs.add_argument("--weather", action="store_true", help="Enable cached weather windows")
+    inputs.add_argument("--weather-cache", type=Path, help="Override recorded weather cache")
+    inputs.add_argument(
+        "--download-weather",
+        action="store_true",
+        help="Enable weather windows and download missing weather",
+    )
+    reduction.add_argument(
+        "--inputs", type=Path, nargs="+", required=True, help="Site directories or their parent"
+    )
+    reduction.add_argument(
+        "--suite", type=Path, help="Optional exposure suite for saved window measurements"
+    )
+    reduction.add_argument("--output", type=Path, required=True, help="Fresh directory")
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="btm")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -20,7 +44,9 @@ def _parser() -> argparse.ArgumentParser:
     listing = actions.add_parser("list", help="Explain analyses in a scoring suite")
     listing.add_argument("--suite", type=Path, help="YAML suite (default hourly overview)")
     listing.add_argument("--analysis", help="Explain one analysis in detail")
-    scoring = actions.add_parser("score", help="Score local annual summaries", allow_abbrev=False)
+    scoring = actions.add_parser(
+        "score", help="Score local summaries or retained predictions", allow_abbrev=False
+    )
     scoring.add_argument("--predictions", type=Path, required=True, help="Run or collection")
     scoring.add_argument("--suite", type=Path, help="YAML suite (default hourly overview)")
     scoring.add_argument("--analyses", nargs="+", help="Names from evaluate list")
@@ -37,6 +63,10 @@ def _parser() -> argparse.ArgumentParser:
         help="Save one Parquet row per dwelling-year in distribution analyses",
     )
     scoring.add_argument("--dry-run", action="store_true", help="Check inputs and report sizes")
+    reduction = actions.add_parser(
+        "reduce", help="Pool location scores or screen saved exposures", allow_abbrev=False
+    )
+    _scoring_options(scoring, reduction)
     inference = actions.add_parser(
         "infer", help="Predict, summarize and optionally retain hourly outputs", allow_abbrev=False
     )
@@ -221,6 +251,10 @@ def _evaluate(args: argparse.Namespace) -> None:
 
     if args.action == "inspect":
         print(PredictionCollection.open(args.predictions).describe())
+        return
+    from .scoring.commands import handle
+
+    if handle(args):
         return
     suite = ScoringSuite.from_yaml(args.suite) if args.suite else ScoringSuite.overview()
     if args.action == "list":

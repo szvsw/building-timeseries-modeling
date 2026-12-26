@@ -27,6 +27,7 @@ peak_kw = year.electricity_kw.sum(dim=0).max()
 - [Hourly inference](docs/hourly-inference.md) covers partially observed inventories, equipment capacities, weather scenarios, time conventions and aggregation.
 - [Full-year replay](docs/annual-inference.md) runs one or more checkpoints on recorded dwelling conditions, saves summaries and optionally retains hourly predictions.
 - [Scoring](docs/scoring.md) compares predictions with references, including paired changes, using saved summaries and a selectable YAML suite.
+- [Hourly scoring](docs/scoring-hourly.md) compares peaks, load-duration curves, recurrent resets and weather windows, with separate suites for coincident demand and exposure screening.
 - [Sampling](docs/resstock-sampling.md) describes ResStock tables, conditional distributions and custom priors.
 - [Schedules](docs/resstock-schedules.md) explains household activities, annual normalization and timing.
 - [Training](docs/training.md) describes the architecture comparison, fitting inputs, loss and evaluation.

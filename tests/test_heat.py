@@ -66,6 +66,21 @@ def test_onset_requires_reference_delivery_before_and_none_during_entire_gap():
     assert interruption_onset(gap, cooling).reason == "incomplete_cooling"
 
 
+def test_prior_cooling_hours_select_exact_preceding_interval():
+    gap = np.arange(36, 108)
+    cooling = np.zeros(8760)
+    cooling[0] = 1
+    assert interruption_onset(gap, cooling).reason == "no_prior_cooling"
+    assert interruption_onset(gap, cooling, prior_cooling_hours=36).eligible
+    assert interruption_onset(gap, cooling, prior_cooling_hours=37).reason == "year_boundary"
+
+
+@pytest.mark.parametrize("invalid", [0, -1, True, 1.5])
+def test_reject_invalid_prior_interval(invalid):
+    with pytest.raises(ValueError, match="prior_cooling_hours"):
+        interruption_onset(np.arange(36, 108), np.zeros(8760), prior_cooling_hours=invalid)
+
+
 def test_onset_and_runs_never_wrap_the_year():
     gap = cooling_interruption("equipped", "Dec 29 - Jan 2", False)
     np.testing.assert_array_equal(gap, np.arange(8760 - 72, 8760 + 48) % 8760)

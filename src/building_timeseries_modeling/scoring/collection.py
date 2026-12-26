@@ -118,6 +118,18 @@ class PredictionCollection:
             if not ids.is_unique:
                 raise ValueError("Overlapping cases for the same model and variant")
 
+    @property
+    def locations(self) -> tuple[str, ...]:
+        """Construction-weather locations represented by the supplied runs."""
+        return tuple(sorted(self._cases.construction_amy_id.unique()))
+
+    def at_location(self, site: str) -> "PredictionCollection":
+        """Keep runs containing this location. A single run may still cover several sites."""
+        runs = tuple(r for r in self.runs if r.cases.construction_amy_id.eq(site).any())
+        if not runs:
+            raise ValueError(f"No predictions for location {site}")
+        return self if len(runs) == len(self.runs) else PredictionCollection(self.root, runs)
+
     def runs_for(self, config: Configuration) -> tuple[AnnualRun, ...]:
         """Return disjoint runs for one configuration."""
         return self._groups[config]
