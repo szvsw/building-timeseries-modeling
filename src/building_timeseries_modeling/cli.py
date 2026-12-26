@@ -257,6 +257,8 @@ def _evaluate(args: argparse.Namespace) -> None:
         if results.observations is not None:
             results.observations.close()
     print(f"{len(results.scores):,} score rows, {len(results.coverage):,} coverage rows")
+    if results.composites is not None:
+        print(f"{len(results.composites):,} composite rows")
     if results.quantiles is not None:
         print(f"{len(results.quantiles):,} quantile rows")
     if results.histograms is not None:

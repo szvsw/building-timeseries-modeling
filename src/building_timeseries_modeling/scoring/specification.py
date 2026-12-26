@@ -88,6 +88,7 @@ class Analysis(BaseModel):
     period_balance: Literal["current_future", "observed"] = "current_future"
     targets: list[str] | Literal["all"] = "all"
     metrics: list[str] = Field(default_factory=lambda: list(METRICS))
+    standardized_mse: bool = False
     weighting: list[str]
     group_by: list[str] = Field(default_factory=list)
     periods: list[str] = Field(default_factory=lambda: list(PERIODS))
@@ -105,6 +106,15 @@ class Analysis(BaseModel):
         _check(self.periods, PERIODS, "periods")
         _check(self.states, STATES, "states")
         _check(self.metrics, METRICS, "metrics")
+        if self.standardized_mse:
+            if (
+                self.series != "condition"
+                or self.quantity != "hourly"
+                or "rmse" not in self.metrics
+            ):
+                raise ValueError("standardized_mse requires hourly condition RMSE")
+            if self.targets != "all" and set(self.targets) != set(HourlyTargets.names):
+                raise ValueError("standardized_mse requires all seven targets")
         if self.distribution is not None:
             if self.quantity != "hourly":
                 raise ValueError("Dwelling-year metric distributions require hourly series")
@@ -138,6 +148,8 @@ class Analysis(BaseModel):
             else "Paired summaries",
         }
         heading = name + ("\n" + self.description.strip() if self.description else "")
+        if self.standardized_mse:
+            details["Composite"] = "Mean of seven MSEs standardized by fitting variance"
         if self.distribution is not None:
             options = self.distribution
             details["Distribution"] = "One metric per dwelling-year or paired change"
@@ -242,6 +254,8 @@ class ScoringSuite(BaseModel):
                     _check(values, choices, field)
                     options = choices if data[field] == "all" else data[field]
                     data[field] = [x for x in options if x in values]
+                    if field == "targets" and len(data[field]) < len(HourlyTargets.names):
+                        data["standardized_mse"] = False
             if data["periods"] and data["states"] and data["targets"]:
                 chosen[key] = Analysis.model_validate(data)
         if not chosen:

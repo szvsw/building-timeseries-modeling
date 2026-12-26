@@ -37,6 +37,7 @@ analyses:
   overall:
     series: condition
     quantity: hourly
+    standardized_mse: true
   by-zone:
     series: condition
     quantity: hourly
@@ -148,6 +149,35 @@ the pooled weighted mean. The calculation retains variation within and
 between series. A constant reference makes R² undefined. Empty support
 produces null metrics and zero counts.
 
+### Comparing models across all seven targets
+
+Set `standardized_mse: true` on an hourly condition analysis with all
+seven targets and `rmse` selected. For each configuration, group and
+weighting, the scorer computes
+
+\[
+\mathrm{SMSE} = \frac{1}{7}\sum_{j=1}^7
+\left(\frac{\mathrm{RMSE}_j}{\sigma_{j,\mathrm{fit}}}\right)^2.
+\]
+
+Each RMSE uses the same valid hours and weights as its row in
+`scores.parquet`. The denominator is the target's standard deviation
+from the fitting sample. Every selected model and location must supply
+the same seven finite, positive scales in its prediction manifest. The
+result is dimensionless, with zero indicating perfect predictions. A
+constant reference still has a defined contribution.
+
+Read `result.composites` in Python or `composites.parquet` on disk.
+`n_targets` counts defined target RMSEs. The `smse` column is null if
+any target has no valid observations. A filter that selects fewer than
+seven targets disables the composite and leaves per-target scoring active.
+For example, the following command uses the pooled analysis above.
+
+```sh
+btm evaluate score --predictions runs --suite suite.yaml --analyses overall \
+  --output results/overall --csv
+```
+
 ## How much does accuracy vary between dwellings?
 
 For an hourly analysis, add `distribution` to compute each metric within
@@ -232,8 +262,9 @@ the prediction is perfect. Retain negative R² values without clipping.
 * `specification.yaml` expands defaults and analysis filters. `manifest.json`
   records selected configurations, checkpoint hashes, prediction manifest
   hashes, the reference identity, package version and output checksums.
+  With standardized MSE it also records the fitting scale for each target.
 * `--csv` also writes combined tables and a `csv/` directory containing
-  score, coverage and any requested distribution tables for each named
+  score, coverage and any requested composite or distribution tables for each named
   analysis. Individual observations are always Parquet only.
 
 Scoring combines location summaries for one configuration at a time. To

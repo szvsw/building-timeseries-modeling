@@ -1,6 +1,7 @@
 """Reduce saved annual summaries without loading weather, weights or hourly predictions."""
 
 import json
+import math
 import shutil
 import tempfile
 from collections.abc import Callable
@@ -14,6 +15,7 @@ import pyarrow.parquet as pq
 import yaml
 
 from ..assets import _digest
+from ..evaluation import HourlyTargets
 from ..releases import _path
 from .collection import Configuration, PredictionCollection
 from .distributions import OBSERVATION_SCHEMA, Distributions
@@ -31,6 +33,7 @@ class Results:
     quantiles: pd.DataFrame | None = None
     histograms: pd.DataFrame | None = None
     observations: tempfile.SpooledTemporaryFile[bytes] | None = None
+    composites: pd.DataFrame | None = None
 
     def write(self, output: str | Path, *, csv: bool = False) -> None:
         """Write a fresh result directory. Install the completion manifest last."""
@@ -41,7 +44,7 @@ class Results:
             yaml.safe_dump(self.suite.model_dump(exclude_none=True), sort_keys=False),
             encoding="utf-8",
         )
-        for name in ("scores", "coverage", "quantiles", "histograms"):
+        for name in ("scores", "coverage", "composites", "quantiles", "histograms"):
             table = getattr(self, name)
             if table is None:
                 continue
@@ -74,10 +77,8 @@ class Results:
         tmp.replace(root / "manifest.json")
 
 
-def _table(rows: list[dict], *, scores: bool) -> pd.DataFrame:
-    table = pd.DataFrame(rows)
-    dimensions = [d for d in DIMENSIONS if d in table]
-    identity = [
+def _group_keys(table: pd.DataFrame) -> list[str]:
+    return [
         "analysis",
         "model",
         "short_name",
@@ -87,10 +88,13 @@ def _table(rows: list[dict], *, scores: bool) -> pd.DataFrame:
         "population",
         "period_balance",
         "grouping",
-        *dimensions,
-        "target",
-        "unit",
+        *(d for d in DIMENSIONS if d in table),
     ]
+
+
+def _table(rows: list[dict], *, scores: bool) -> pd.DataFrame:
+    table = pd.DataFrame(rows)
+    identity = [*_group_keys(table), "target", "unit"]
     if scores:
         identity.append("weighting")
     if table.duplicated(identity).any():
@@ -118,14 +122,59 @@ def _summaries(collection: PredictionCollection, configs: tuple[Configuration, .
                     yield info["bytes"]
 
 
+def _scales(
+    predictions: PredictionCollection, configs: tuple[Configuration, ...]
+) -> dict[str, float]:
+    """Check that all selected models and locations share the same target scales."""
+    common: dict[str, float] = {}
+    for config in configs:
+        for run in predictions.runs_for(config):
+            values = run.manifest["models"][config.model].get("target_scales")
+            if (
+                not isinstance(values, list)
+                or len(values) != len(HourlyTargets.names)
+                or not all(type(x) in (int, float) and math.isfinite(x) and x > 0 for x in values)
+            ):
+                raise ValueError(
+                    f"Invalid or missing fitting scales for {config.model} at {run.root}"
+                )
+            scales: dict[str, float] = dict(zip(HourlyTargets.names, values, strict=True))
+            if common and common != scales:
+                raise ValueError("Standardized MSE requires common fitting scales")
+            common = scales
+    return common
+
+
+def _composites(
+    scores: pd.DataFrame, suite: ScoringSuite, scales: dict[str, float]
+) -> pd.DataFrame:
+    """Preserve each target's pooling and divide by the same seven training variances."""
+    names = [name for name, analysis in suite.analyses.items() if analysis.standardized_mse]
+    rows = scores.loc[scores.analysis.isin(names)]
+    terms = (rows.rmse / rows.target.map(scales)) ** 2
+    keys = [*_group_keys(rows), "weighting"]
+    result = (
+        rows.assign(term=terms)
+        .groupby(keys, sort=False, dropna=False, observed=True)
+        .term.agg(n_targets="count", smse="mean")
+        .reset_index()
+    )
+    result.loc[result.n_targets != len(scales), "smse"] = float("nan")
+    return result
+
+
 def plan(
     collection: PredictionCollection, configs: tuple[Configuration, ...], suite: ScoringSuite
 ) -> str:
     """Inspect local availability without reading summary values or writing files."""
     sizes = list(_summaries(collection, configs))
+    if any(a.standardized_mse for a in suite.analyses.values()):
+        _scales(collection, configs)
     lines = [f"{c.short_name}  {c.variant}" for c in configs]
     for key, a in suite.analyses.items():
         extra = "  + dwelling distributions" if a.distribution else ""
+        if a.standardized_mse:
+            extra += "  + seven-target standardized MSE"
         lines.append(f"{key}  {a.population}  {a.grouping}  {a.period_balance}{extra}")
     lines.append(f"{len(sizes):,} summary files, {sum(sizes):,} bytes. No hourly files required.")
     return "\n".join(lines)
@@ -214,8 +263,15 @@ def _compute(
     if not scores:
         raise ValueError("No selected conditions or pairs in the prediction inventory")
     first = predictions.runs[0].manifest
+    table = _table(scores, scores=True)
+    composites = None
+    metadata = {}
+    if any(a.standardized_mse for a in resolved.analyses.values()):
+        scales = _scales(predictions, configs)
+        composites = _composites(table, resolved, scales)
+        metadata["target_scales"] = scales
     return Results(
-        _table(scores, scores=True),
+        table,
         _table(coverage, scores=False),
         resolved,
         dict(
@@ -231,7 +287,9 @@ def _compute(
                 for c in configs
             ],
             prediction_manifests=sources,
+            **metadata,
         ),
+        composites=composites,
         quantiles=distributions.quantiles.frame(),
         histograms=distributions.histograms.frame(),
     )

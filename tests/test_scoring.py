@@ -25,7 +25,7 @@ MODEL = "h24-ff-encoders-heads"
 NAME = "FF-EH-24-L"
 
 
-def _write(root, buildings):
+def _write(root, buildings, *, missing_gas=True):
     cases = pd.DataFrame(
         [
             dict(
@@ -66,7 +66,7 @@ def _write(root, buildings):
             else:
                 y[i, 1, 1] = 6
             valid[i, -1, 2] = False
-            valid[i, :, 4] = False
+            valid[i, :, 4] = not missing_gas
             # Propane has variance 1 or 0. Only R² loses the constant years.
             if not (
                 (b == 1 and row.state_kind == "upgraded") or (b == 3 and row.period == "current")
@@ -85,7 +85,12 @@ def _write(root, buildings):
             reference_sha256="a" * 64,
             reference_view="audited",
             models={
-                MODEL: dict(short_name=NAME, checkpoint_sha256="b" * 64, transforms_sha256="c" * 64)
+                MODEL: dict(
+                    short_name=NAME,
+                    checkpoint_sha256="b" * 64,
+                    transforms_sha256="c" * 64,
+                    target_scales=[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
+                )
             },
             save_hourly=[],
             summaries=True,
@@ -197,6 +202,66 @@ def test_cli_and_resolved_suite(predictions, tmp_path, monkeypatch, capsys):
     replay = score(predictions, suite=resolved)
     pd.testing.assert_frame_equal(pd.read_parquet(dest / "scores.parquet"), replay.scores)
     assert replay.scores.grouping.eq("period+state_kind").all()
+
+
+def test_standardized_mse_uses_fitting_scales_after_hourly_pooling(tmp_path):
+    _write(tmp_path / "runs", [1, 2, 3], missing_gas=False)
+    collection = PredictionCollection.open(tmp_path / "runs")
+    analysis = Analysis(
+        name="overall",
+        series="condition",
+        quantity="hourly",
+        standardized_mse=True,
+        weighting=["equal_hour", "equal_climate_zone"],
+    )
+    by_state = analysis.model_copy(update={"name": "states", "group_by": ["state_kind"]})
+    result = score(collection, analyses=[analysis, by_state])
+    assert result.composites is not None and len(result.composites) == 6
+    assert result.composites.n_targets.eq(7).all()
+    for _, row in result.composites.iterrows():
+        # Current homes 1, 2, 3, future homes 1, 3. The first two share a zone.
+        w = np.array(
+            [1 / 6, 1 / 6, 1 / 6, 1 / 4, 1 / 4]
+            if row.weighting == "equal_hour"
+            else [1 / 8, 1 / 8, 1 / 4, 1 / 4, 1 / 4]
+        )
+        electricity = w @ np.square([1, 2, 3, 7, 9])
+        propane = w @ np.square([-2, 0, 1, -2, 1])
+        baseline = 0.5 if row.analysis == "overall" else float(row.state_kind == "baseline")
+        heating = baseline * 9 / 8760
+        expected = (electricity + heating / 2**2 + 4 / 4**2 + propane / 6**2) / 7
+        assert row.smse == pytest.approx(expected, rel=1e-12)
+    dest = tmp_path / "results"
+    result.write(dest, csv=True)
+    pd.testing.assert_frame_equal(
+        pd.read_parquet(dest / "composites.parquet").convert_dtypes(),
+        result.composites.convert_dtypes(),
+    )
+    assert len(pd.read_csv(dest / "csv/overall.composites.csv")) == 2
+    assert json.loads((dest / "manifest.json").read_bytes())["target_scales"]["propane"] == 6
+    filtered = score(collection, analyses=[analysis], targets=["net_electricity"])
+    assert filtered.composites is None and len(filtered.scores) == 2
+
+
+def test_standardized_mse_requires_common_scales_and_all_targets(predictions):
+    analysis = Analysis(
+        name="all",
+        series="condition",
+        quantity="hourly",
+        standardized_mse=True,
+        weighting=["equal_hour"],
+    )
+    table = score(predictions, analyses=[analysis]).composites
+    assert table is not None and table.n_targets.iloc[0] == 6 and table.smse.isna().all()
+    metadata = predictions.runs[0].manifest["models"][MODEL]
+    for invalid in [None, [1], [1.0] * 6 + [0], [1.0] * 6 + [float("nan")], [1.0] * 7]:
+        metadata["target_scales"] = invalid
+        with pytest.raises(ValueError, match="fitting scales"):
+            score(predictions, analyses=[analysis])
+    with pytest.raises(ValidationError, match="seven"):
+        Analysis.model_validate(analysis.model_dump() | {"targets": ["natural_gas"]})
+    with pytest.raises(ValidationError, match="hourly condition"):
+        Analysis.model_validate(analysis.model_dump() | {"series": "retrofit"})
 
 
 def test_specification_refuses_ambiguous_inputs(tmp_path):

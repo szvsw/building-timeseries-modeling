@@ -7,6 +7,9 @@ Release numbers use the [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Request `standardized_mse: true` on hourly condition analyses to compare
+  models by averaging the seven target MSEs divided by their fitting variances.
+  The scorer exports a separate composite table and records the shared scales.
 - Compute quantiles and histograms of individual dwelling-year scores from
   saved hourly summaries, including paired changes. Export the individual
   scores with `btm evaluate score --save-observations`.
