@@ -148,6 +148,74 @@ the pooled weighted mean. The calculation retains variation within and
 between series. A constant reference makes R² undefined. Empty support
 produces null metrics and zero counts.
 
+## How much does accuracy vary between dwellings?
+
+For an hourly analysis, add `distribution` to compute each metric within
+each eligible dwelling-year or paired change. For example, save this as
+`distributions.yaml` to compare the median dwelling's electricity R² with
+the R² pooled across all hours.
+
+```yaml
+analyses:
+  electricity:
+    series: condition
+    quantity: hourly
+    group_by: [period, state_kind]
+    targets: [net_electricity]
+    metrics: [mae, r2]
+    weighting: [equal_hour, equal_climate_zone]
+    distribution:
+      observation: dwelling_year
+      quantiles: [0.05, 0.5, 0.95]
+      histogram:
+        mae: {minimum: 0, maximum: 1, bins: 50}
+        r2: {minimum: 0, maximum: 1, bins: 100}
+```
+
+```sh
+btm evaluate list --suite distributions.yaml --analysis electricity
+btm evaluate score --predictions runs --suite distributions.yaml --periods current \
+  --states baseline --output results/electricity-distributions --csv
+```
+
+Each individual score uses the matched hours in that series. For a paired
+analysis this means comparing the predicted and reference **hourly changes**
+first. The result measures variation in accuracy between series. A histogram
+of individual hourly errors would require the original hourly predictions.
+
+The pooled score still uses the requested weighting. For distributions,
+`equal_hour` becomes `equal_dwelling`. Within each period pool, divide each
+dwelling's weight among its defined scores. With `equal_climate_zone`, apply
+the same rule within each represented zone and give each zone equal mass.
+Period balancing works as above. Recompute weights separately for each
+metric. A constant reference makes only that series' R² undefined, even if
+the prediction is perfect. Retain negative R² values without clipping.
+
+* `quantiles.parquet` reports the smallest observed value whose cumulative
+  weight reaches each requested probability. Zero and one select the extrema.
+  For two equally weighted values the median is the lower value. Omit
+  `quantiles` for the default eleven levels or set `quantiles: []` for
+  histograms alone.
+* `histograms.parquet` reports unweighted series counts and normalized
+  probability mass. Regular bins include their left edge and exclude their
+  right edge except that the last bin includes the maximum. Explicit
+  underflow and overflow bins retain both tails. Omit `histogram` for
+  quantiles alone. A single bin specification applies to all metrics, or
+  supply one for each metric of interest as above.
+* Both tables identify the metric, its unit, the grouping and the weighting.
+  Check `n_defined` and `n_undefined` against `n_series`, and inspect
+  `n_defined_dwellings`, `n_defined_zones` and `current_weight` for support.
+  With no defined values, counts are zero and mass and quantile values are
+  null.
+* Add `--save-observations` to write `observations.parquet` with one
+  unweighted row per eligible analysis, configuration, target and series.
+  It includes case IDs for the destination and any origin, the destination's
+  grouping fields, matched hours, inferred-zero status and individual metrics.
+  Use a narrow selection to limit temporary and output disk use.
+  In Python, `score(..., save_observations=True)`
+  returns an open temporary Parquet stream in `result.observations`.
+  Close it after reading or calling `result.write(...)`.
+
 ## Outputs
 
 * `scores.parquet` has one row per analysis, model, variant, target, weighting
@@ -165,7 +233,8 @@ produces null metrics and zero counts.
   records selected configurations, checkpoint hashes, prediction manifest
   hashes, the reference identity, package version and output checksums.
 * `--csv` also writes combined tables and a `csv/` directory containing
-  individual score and coverage files for each named analysis.
+  score, coverage and any requested distribution tables for each named
+  analysis. Individual observations are always Parquet only.
 
 Scoring combines location summaries for one configuration at a time. To
 compute quantities requiring chronological samples, select a configuration

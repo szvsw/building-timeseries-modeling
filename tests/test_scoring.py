@@ -12,7 +12,14 @@ from building_timeseries_modeling.cli import main
 from building_timeseries_modeling.evaluation import HourlyTargets
 from building_timeseries_modeling.inference.annual_results import LocationWriter, finish
 from building_timeseries_modeling.inference.statistics import summarize_years
-from building_timeseries_modeling.scoring import Analysis, PredictionCollection, ScoringSuite, score
+from building_timeseries_modeling.scoring import (
+    Analysis,
+    Distribution,
+    Histogram,
+    PredictionCollection,
+    ScoringSuite,
+    score,
+)
 
 MODEL = "h24-ff-encoders-heads"
 NAME = "FF-EH-24-L"
@@ -60,6 +67,12 @@ def _write(root, buildings):
                 y[i, 1, 1] = 6
             valid[i, -1, 2] = False
             valid[i, :, 4] = False
+            # Propane has variance 1 or 0. Only R² loses the constant years.
+            if not (
+                (b == 1 and row.state_kind == "upgraded") or (b == 3 and row.period == "current")
+            ):
+                y[i, ::2, 5] = 2
+            error[i, :, 5] = {1: -2, 2: 0, 3: 1}.get(b, 0)
         summaries = summarize_years(group, y, y + error, valid)
         summaries["model"], summaries["variant"] = MODEL, "continuous"
         with LocationWriter(root, str(loc)) as writer:
@@ -195,3 +208,126 @@ def test_specification_refuses_ambiguous_inputs(tmp_path):
         Analysis(series="condition", quantity="hourly", weighting=["equal_dwelling"])
     with pytest.raises(ValidationError, match="peak_change"):
         Analysis(series="condition", quantity="peak_change", weighting=["equal_dwelling"])
+
+
+def test_dwelling_quantiles_histogram_and_location_parity(predictions, tmp_path):
+    analysis = Analysis(
+        name="electricity",
+        series="condition",
+        quantity="hourly",
+        targets=["net_electricity"],
+        weighting=["equal_hour", "equal_climate_zone"],
+        metrics=["mae", "r2"],
+        distribution=Distribution(
+            quantiles=[0, 0.3, 0.5, 0.75, 1], histogram=Histogram(minimum=2, maximum=7, bins=5)
+        ),
+    )
+    out = score(predictions, analyses=[analysis])
+    q, h = out.quantiles, out.histograms
+    assert q is not None and h is not None
+    # The pooled reference varies between dwellings, but each individual year is constant.
+    assert out.scores.r2.notna().all()
+    undefined = q.loc[q.metric == "r2"]
+    assert undefined.n_undefined.eq(14).all() and undefined.value.isna().all()
+    assert h.loc[h.metric == "r2", "mass"].isna().all()
+    assert h.loc[h.metric == "r2", "count"].eq(0).all()
+    # Six current series with errors 1, 2, 3 and eight future series with errors 7, 9.
+    for weighting, p30, mass in (
+        ("equal_dwelling", 2, [1 / 6, 1 / 6, 1 / 6, 0, 0, 0.25, 0.25]),
+        ("equal_climate_zone", 3, [0.125, 0.125, 0.25, 0, 0, 0.25, 0.25]),
+    ):
+        pct = q.loc[(q.metric == "mae") & (q.weighting == weighting)].sort_values("quantile")
+        np.testing.assert_allclose(pct.value, [1, p30, 3, 7, 9])
+        np.testing.assert_allclose(pct.current_weight, 0.5)
+        bins = h.loc[(h.metric == "mae") & (h.weighting == weighting)].sort_values("bin_index")
+        assert list(bins.bin_kind) == ["underflow", *(["regular"] * 5), "overflow"]
+        np.testing.assert_array_equal(bins["count"], [2, 2, 2, 0, 0, 4, 4])
+        np.testing.assert_allclose(bins.mass, mass)
+    _write(tmp_path / "together", [4, 3, 2, 1])
+    single = score(PredictionCollection.open(tmp_path / "together"), analyses=[analysis])
+    pd.testing.assert_frame_equal(q, single.quantiles)
+    pd.testing.assert_frame_equal(h, single.histograms)
+
+
+def test_undefined_r2_reweights_only_defined_dwelling_years(predictions):
+    analysis = Analysis(
+        name="propane",
+        series="condition",
+        quantity="hourly",
+        targets=["propane"],
+        weighting=["equal_hour", "equal_climate_zone"],
+        distribution=Distribution(
+            quantiles=[0, 0.5, 1], histogram=Histogram(minimum=0, maximum=1, bins=2)
+        ),
+    )
+    out = score(predictions, analyses=[analysis])
+    q, h = out.quantiles, out.histograms
+    assert q is not None and h is not None
+    assert q.loc[q.metric != "r2", "n_defined"].eq(14).all()
+    assert q.loc[q.metric == "r2", "n_defined"].eq(9).all()
+    # Dwelling 1 contributes one current and two future years, half of each period's
+    # defined dwellings. Its negative R² therefore accounts for half the total mass.
+    for weighting in ("equal_dwelling", "equal_climate_zone"):
+        pct = q.loc[(q.metric == "r2") & (q.weighting == weighting)].sort_values("quantile")
+        np.testing.assert_allclose(pct.value, [-3, -3, 1])
+        bins = h.loc[(h.metric == "r2") & (h.weighting == weighting)].sort_values("bin_index")
+        np.testing.assert_array_equal(bins["count"], [3, 4, 2, 0])
+        np.testing.assert_allclose(bins.mass, [0.5, 0.25, 0.25, 0])
+
+
+def test_dwelling_year_distribution_requires_hourly_series():
+    with pytest.raises(ValidationError, match="hourly"):
+        Analysis(
+            series="condition",
+            quantity="annual",
+            weighting=["equal_dwelling"],
+            distribution=Distribution(quantiles=[0.5]),
+        )
+
+
+@pytest.mark.parametrize("levels", [[0.5, 0.5], [0.9, 0.1], [-0.1], [1.01], []])
+def test_invalid_distribution_levels(levels):
+    with pytest.raises(ValidationError):
+        Distribution(quantiles=levels)
+
+
+def test_distribution_export_and_replay(predictions, tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="distribution analysis"):
+        score(predictions, save_observations=True)
+    suite = tmp_path / "suite.yaml"
+    suite.write_text(
+        """analyses:
+  paired:
+    series: retrofit
+    quantity: hourly
+    periods: [current]
+    targets: [net_electricity]
+    metrics: [mae, r2]
+    weighting: [equal_hour, equal_climate_zone]
+    distribution:
+      quantiles: [0.5]
+      histogram:
+        mae: {minimum: 0, maximum: 1, bins: 2}
+"""
+    )
+    dest = tmp_path / "results"
+    argv = ["btm", "evaluate", "score", "--predictions", str(predictions.root)]
+    argv += ["--suite", str(suite), "--output", str(dest), "--save-observations", "--csv"]
+    monkeypatch.setattr(sys, "argv", argv)
+    main()
+    files = json.loads((dest / "manifest.json").read_bytes())["outputs"]
+    assert "observations.parquet" in files and "observations.csv" not in files
+    assert "csv/paired.quantiles.csv" in files and "csv/paired.histograms.csv" in files
+    obs = pd.read_parquet(dest / "observations.parquet").sort_values("building_id")
+    assert obs.building_id.tolist() == [1, 2, 3]
+    assert obs.construction_amy_id.tolist() == ["north", "north", "south"]
+    assert obs.upgrade.isna().all()
+    assert obs.case_id.tolist() == [f"{i}-current-upgraded" for i in (1, 2, 3)]
+    assert obs.from_case_id.tolist() == [f"{i}-current-baseline" for i in (1, 2, 3)]
+    assert obs.n_valid.eq(8760).all() and obs.mae.eq(0).all()
+    assert obs[["r2", "bias", "rmse"]].isna().to_numpy().all()
+    result = score(predictions, suite=ScoringSuite.from_yaml(dest / "specification.yaml"))
+    assert result.observations is None
+    assert result.histograms is not None and result.histograms.metric.eq("mae").all()
+    pd.testing.assert_frame_equal(result.histograms, pd.read_parquet(dest / "histograms.parquet"))
+    pd.testing.assert_frame_equal(result.quantiles, pd.read_parquet(dest / "quantiles.parquet"))

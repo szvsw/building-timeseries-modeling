@@ -1,17 +1,22 @@
 """Reduce saved annual summaries without loading weather, weights or hourly predictions."""
 
 import json
+import shutil
+import tempfile
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from importlib.metadata import version
 from pathlib import Path
 
 import pandas as pd
+import pyarrow.parquet as pq
 import yaml
 
 from ..assets import _digest
 from ..releases import _path
 from .collection import Configuration, PredictionCollection
+from .distributions import OBSERVATION_SCHEMA, Distributions
 from .metrics import evaluate
 from .panel import Panel
 from .specification import DIMENSIONS, METRICS, Analysis, ScoringSuite
@@ -23,6 +28,9 @@ class Results:
     coverage: pd.DataFrame
     suite: ScoringSuite
     provenance: dict
+    quantiles: pd.DataFrame | None = None
+    histograms: pd.DataFrame | None = None
+    observations: tempfile.SpooledTemporaryFile[bytes] | None = None
 
     def write(self, output: str | Path, *, csv: bool = False) -> None:
         """Write a fresh result directory. Install the completion manifest last."""
@@ -33,7 +41,10 @@ class Results:
             yaml.safe_dump(self.suite.model_dump(exclude_none=True), sort_keys=False),
             encoding="utf-8",
         )
-        for name, table in (("scores", self.scores), ("coverage", self.coverage)):
+        for name in ("scores", "coverage", "quantiles", "histograms"):
+            table = getattr(self, name)
+            if table is None:
+                continue
             table.to_parquet(root / f"{name}.parquet", index=False, compression="zstd")
             if csv:
                 folder = root / "csv"
@@ -41,6 +52,10 @@ class Results:
                 table.to_csv(root / f"{name}.csv", index=False)
                 for key, part in table.groupby("analysis"):
                     part.to_csv(folder / f"{key}.{name}.csv", index=False)
+        if self.observations is not None:
+            self.observations.seek(0)
+            with (root / "observations.parquet").open("wb") as out:
+                shutil.copyfileobj(self.observations, out)
         outputs = {
             p.relative_to(root).as_posix(): _digest(p)
             for p in sorted(root.rglob("*"))
@@ -110,7 +125,8 @@ def plan(
     sizes = list(_summaries(collection, configs))
     lines = [f"{c.short_name}  {c.variant}" for c in configs]
     for key, a in suite.analyses.items():
-        lines.append(f"{key}  {a.population}  {a.grouping}  {a.period_balance}")
+        extra = "  + dwelling distributions" if a.distribution else ""
+        lines.append(f"{key}  {a.population}  {a.grouping}  {a.period_balance}{extra}")
     lines.append(f"{len(sizes):,} summary files, {sum(sizes):,} bytes. No hourly files required.")
     return "\n".join(lines)
 
@@ -125,6 +141,7 @@ def score(
     periods: list[str] | None = None,
     states: list[str] | None = None,
     targets: list[str] | None = None,
+    save_observations: bool = False,
     progress: Callable[[str], None] | None = None,
 ) -> Results:
     """Compute one verified configuration at a time. No cross-model aggregation."""
@@ -140,6 +157,29 @@ def score(
     )
     configs = predictions.select(models, variants)
     plan(predictions, configs, resolved)
+    if not save_observations:
+        return _compute(predictions, configs, resolved, progress, Distributions())
+    if not any(a.distribution for a in resolved.analyses.values()):
+        raise ValueError("Select a distribution analysis to save individual observations")
+    with ExitStack() as stack:
+        raw = stack.enter_context(tempfile.SpooledTemporaryFile(max_size=4 * 1024**2, mode="w+b"))
+        with pq.ParquetWriter(raw, OBSERVATION_SCHEMA, compression="zstd") as writer:
+            result = _compute(
+                predictions, configs, resolved, progress, Distributions(writer=writer)
+            )
+        raw.seek(0)
+        result.observations = raw
+        stack.pop_all()  # Transfer ownership of the open stream to the caller.
+        return result
+
+
+def _compute(
+    predictions: PredictionCollection,
+    configs: tuple[Configuration, ...],
+    resolved: ScoringSuite,
+    progress: Callable[[str], None] | None,
+    distributions: Distributions,
+) -> Results:
     scores, coverage = [], []
     previous = None
     panel = None
@@ -163,9 +203,11 @@ def score(
                 quantity=a.quantity,
                 period_balance=a.period_balance,
             )
-            for counts, group in evaluate(panel, values, a):
-                coverage.append(identity | counts)
-                scores.extend(identity | row for row in group)
+            for support, counts, group in evaluate(panel, values, a):
+                coverage.append(identity | support)
+                labels = identity | counts
+                scores.extend(labels | row for row in group.pooled(a))
+                distributions.add(a, labels, panel, group)
         del values
         if progress is not None:
             progress(f"Scored {i}/{len(configs)}  {config.short_name}  {config.variant}")
@@ -190,4 +232,6 @@ def score(
             ],
             prediction_manifests=sources,
         ),
+        quantiles=distributions.quantiles.frame(),
+        histograms=distributions.histograms.frame(),
     )

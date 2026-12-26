@@ -2,6 +2,15 @@
 
 from .collection import Configuration, PredictionCollection
 from .scoring import Results, score
-from .specification import Analysis, ScoringSuite
+from .specification import Analysis, Distribution, Histogram, ScoringSuite
 
-__all__ = ["Analysis", "Configuration", "PredictionCollection", "Results", "ScoringSuite", "score"]
+__all__ = [
+    "Analysis",
+    "Configuration",
+    "Distribution",
+    "Histogram",
+    "PredictionCollection",
+    "Results",
+    "ScoringSuite",
+    "score",
+]

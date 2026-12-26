@@ -91,43 +91,59 @@ def _metrics(obs: Observations, mask: np.ndarray, w: np.ndarray) -> dict[str, fl
     return result
 
 
-def reduce_group(
-    obs: Observations,
-    mask: np.ndarray,
+def weights(
+    n: np.ndarray,
     homes: np.ndarray,
     current: np.ndarray,
     zones: np.ndarray,
     analysis: Analysis,
+    *,
+    distribution: bool = False,
 ):
-    """Combine only this reported group's observations, once per requested weighting."""
-    if not len(mask):
-        for weighting in analysis.weighting:
-            yield {"weighting": weighting, "current_weight": None}
+    """Rebuild weights on the defined support of each reported statistic."""
+    modes = analysis.distribution_weights if distribution else analysis.weighting
+    if not len(n):
+        for mode in modes:
+            yield mode, np.empty(0), None
         return
-
-    n, zone = obs.count[mask], zones[mask]
-    now = current[mask]
     bucket = (
-        now.astype(np.intp)
+        current.astype(np.intp)
         if analysis.period_balance == "current_future"
         else np.zeros(len(n), dtype=np.intp)
     )
     w = np.ones(len(n))
-    if analysis.quantity != "hourly":
+    if distribution or analysis.quantity != "hourly":
         # Average eligible scalar observations within each dwelling first.
-        w = _normalize(w, n, homes[mask] * 2 + bucket)
-    for weighting in analysis.weighting:
+        w = _normalize(w, n, homes * 2 + bucket)
+    for weighting in modes:
         weight = w
         if weighting == "equal_climate_zone":
-            weight = _normalize(weight, n, zone * 2 + bucket)
+            weight = _normalize(weight, n, zones * 2 + bucket)
         weight = _normalize(weight, n, bucket)
         weight /= np.sum(weight * n)
-        metrics = _metrics(obs, mask, weight)
-        yield dict(
-            weighting=weighting,
-            current_weight=float(np.sum((weight * n)[now])),
-            **{k: metrics[k] for k in analysis.metrics},
-        )
+        yield weighting, weight, float(np.sum((weight * n)[current]))
+
+
+@dataclass
+class Group:
+    """One target and group, after all population, pairing and validity filters."""
+
+    obs: Observations
+    positions: np.ndarray
+    panel_rows: np.ndarray
+    homes: np.ndarray
+    current: np.ndarray
+    zones: np.ndarray
+
+    def pooled(self, analysis: Analysis):
+        n = self.obs.count[self.positions]
+        for mode, weight, share in weights(n, self.homes, self.current, self.zones, analysis):
+            metrics = _metrics(self.obs, self.positions, weight) if len(n) else {}
+            yield dict(
+                weighting=mode,
+                current_weight=share,
+                **{k: metrics.get(k) for k in analysis.metrics},
+            )
 
 
 def evaluate(panel: Panel, values: dict[str, np.ndarray], analysis: Analysis):
@@ -193,11 +209,12 @@ def evaluate(panel: Panel, values: dict[str, np.ndarray], analysis: Analysis):
                 n_invalid_target=int(eligible[index].sum() - len(selection)),
                 n_inferred_zero=int(obs.inferred[selection].sum()),
             )
-            # Use one index into the parent arrays to avoid copying a large table per group.
-            yield (
-                coverage,
-                [
-                    dict(**counts, **m)
-                    for m in reduce_group(obs, selection, homes, current, zones, analysis)
-                ],
+            sample = Group(
+                obs,
+                selection,
+                rows[selection],
+                homes[selection],
+                current[selection],
+                zones[selection],
             )
+            yield coverage, counts, sample

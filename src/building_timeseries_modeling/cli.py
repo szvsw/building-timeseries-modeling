@@ -31,6 +31,11 @@ def _parser() -> argparse.ArgumentParser:
     scoring.add_argument("--targets", nargs="+", help="Target names or all")
     scoring.add_argument("--output", type=Path, help="Fresh directory for results")
     scoring.add_argument("--csv", action="store_true", help="Also export CSVs by analysis")
+    scoring.add_argument(
+        "--save-observations",
+        action="store_true",
+        help="Save one Parquet row per dwelling-year in distribution analyses",
+    )
     scoring.add_argument("--dry-run", action="store_true", help="Check inputs and report sizes")
     inference = actions.add_parser(
         "infer", help="Predict, summarize and optionally retain hourly outputs", allow_abbrev=False
@@ -243,10 +248,19 @@ def _evaluate(args: argparse.Namespace) -> None:
         suite=suite,
         models=args.models,
         variants=args.variants,
+        save_observations=args.save_observations,
         progress=lambda text: print(text, file=sys.stderr, flush=True),
     )
-    results.write(args.output, csv=args.csv)
+    try:
+        results.write(args.output, csv=args.csv)
+    finally:
+        if results.observations is not None:
+            results.observations.close()
     print(f"{len(results.scores):,} score rows, {len(results.coverage):,} coverage rows")
+    if results.quantiles is not None:
+        print(f"{len(results.quantiles):,} quantile rows")
+    if results.histograms is not None:
+        print(f"{len(results.histograms):,} histogram rows")
     print(args.output / "manifest.json")
 
 

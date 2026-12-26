@@ -7,6 +7,9 @@ Release numbers use the [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Compute quantiles and histograms of individual dwelling-year scores from
+  saved hourly summaries, including paired changes. Export the individual
+  scores with `btm evaluate score --save-observations`.
 - Inspect and score saved annual runs with `btm evaluate inspect`, `list` and
   `score`. Select named analyses in YAML and export pooled or grouped results
   with support counts, weighting rules and prediction provenance.
