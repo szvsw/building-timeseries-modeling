@@ -274,3 +274,73 @@ with retained hourly files via `PredictionCollection.runs_for` and use
 daily peaks, time since a recurrent reset and temperature exceedances. Those
 require explicit definitions of windows, thresholds or grouping and are
 outside the standard summary suite.
+
+## Heat exposure and screening
+
+The Python functions in `scoring.heat` operate on hourly temperatures in °C.
+They accept a complete chronological trace and optional zero-based hour
+indices. Gaps in selected hours break a run, even if every selected hour is
+above the threshold. A temperature exactly at the threshold also breaks it.
+
+```python
+from building_timeseries_modeling.scoring.heat import exposure
+
+event = exposure([31, 32, 30, 31, 33, 34], threshold_c=30)
+assert event.hours_above == 5
+assert event.longest_run_hours == 3
+assert event.degree_hours == 11
+```
+
+For a scheduled cooling interruption, use the same indices for simulated and
+predicted temperatures. `cooling_interruption(availability, period, dst)`
+maps the inclusive date range of installed equipment (e.g. `"equipped"`,
+`"Jul 1 - Jul 3"`, `True`) to standard hours in the recorded 2018 replay.
+The replay clock shifts calendar days 70 through 308 inclusive. To select
+the first 72 elapsed hours use
+`window = interruption_onset(indices, reference_cooling, duration=72)`.
+Supply the full year of simulated delivered cooling, marking unknowns with
+NaN. This requires positive cooling in the preceding day and zero delivery
+throughout the interruption. Check `window.eligible` before passing
+`hours=window.hours` to `exposure`. Keep `window.reason` for exclusions.
+The prior day and requested onset must fit in the same year. Longest runs
+never connect the end of a recorded year to its start.
+
+Use `scoring.screening` with one matched pair of derived quantities per
+observation. Retain zero exposures and include only complete observations.
+This example uses the longest run above a common temperature in each home.
+
+```python
+from building_timeseries_modeling.scoring.screening import (
+    operating_point, reconstruction, screening,
+)
+
+actual = [0, 3, 8, 9, 12, 15]
+predicted = [0, 4, 7, 10, 13, 12]
+scores = reconstruction(actual, predicted)
+point = operating_point(actual, predicted, violation=8, decision=7, comparator="ge")
+matched, high_recall, curves = screening(
+    actual, predicted, violations=[4, 8, 12], comparator="ge",
+    recall_targets=[0.90, 0.95, 0.99], curve_violations=[8, 12],
+)
+```
+
+* `reconstruction` gives equally weighted MAE, RMSE, signed bias and R²
+  across observations. Constant references give undefined R².
+* `"ge"` means **at least** for both reference and decision cutoffs.
+  The default `"gt"` means **strictly more than**. These compare exposure
+  quantities after applying the strict temperature comparison.
+* `matched` uses the same reference and decision cutoff at each row and
+  reports prevalence, confusion counts, precision, recall, F1, flagged
+  fraction and average precision. Average precision uses all decision
+  points with the reference labels held fixed, adding ties together and
+  summing precision times the increase in recall. It is undefined when
+  only one class is present. Rates with zero denominators are undefined.
+* `high_recall` gives the smallest attainable flagged set meeting each
+  requested recall. With no positives this decision is undefined.
+  `curves` returns all distinct operating points for the requested fixed
+  criteria. A decision of negative infinity flags all observations and
+  positive infinity flags none. Use independent data to evaluate any
+  decision rule selected from these results.
+
+These functions measure agreement with the reference series. Exposure
+definitions, cohorts and the interpretation of thresholds belong to the study.

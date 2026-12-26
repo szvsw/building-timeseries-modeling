@@ -7,6 +7,10 @@ Release numbers use the [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Measure indoor overheating, including consecutive exceedance hours and
+  windows following scheduled cooling loss. Compare exposure totals, sweep
+  classification cutoffs and inspect precision at requested recall levels
+  with the [Python scoring functions](docs/scoring.md#heat-exposure-and-screening).
 - Request `standardized_mse: true` on hourly condition analyses to compare
   models by averaging the seven target MSEs divided by their fitting variances.
   The scorer exports a separate composite table and records the shared scales.
