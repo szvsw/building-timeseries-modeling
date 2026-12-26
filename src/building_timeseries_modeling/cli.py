@@ -13,8 +13,26 @@ from .training.schedule import TrainingSchedule
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="btm")
     commands = parser.add_subparsers(dest="command", required=True)
-    evaluation = commands.add_parser("evaluate", help="Replay a recorded full-year selection")
-    inference = evaluation.add_subparsers(dest="action", required=True).add_parser(
+    evaluation = commands.add_parser("evaluate", help="Replay or score recorded dwelling-years")
+    actions = evaluation.add_subparsers(dest="action", required=True)
+    inspect = actions.add_parser("inspect", help="List available predictions and reset policies")
+    inspect.add_argument("--predictions", type=Path, required=True)
+    listing = actions.add_parser("list", help="Explain analyses in a scoring suite")
+    listing.add_argument("--suite", type=Path, help="YAML suite (default hourly overview)")
+    listing.add_argument("--analysis", help="Explain one analysis in detail")
+    scoring = actions.add_parser("score", help="Score local annual summaries", allow_abbrev=False)
+    scoring.add_argument("--predictions", type=Path, required=True, help="Run or collection")
+    scoring.add_argument("--suite", type=Path, help="YAML suite (default hourly overview)")
+    scoring.add_argument("--analyses", nargs="+", help="Names from evaluate list")
+    scoring.add_argument("--models", nargs="+", help="Model IDs, short names or all")
+    scoring.add_argument("--variants", nargs="+", help="E.g. continuous reset-25h reset-101h")
+    scoring.add_argument("--periods", nargs="+", help="Destination periods for comparisons")
+    scoring.add_argument("--states", nargs="+", help="Destination states for comparisons")
+    scoring.add_argument("--targets", nargs="+", help="Target names or all")
+    scoring.add_argument("--output", type=Path, help="Fresh directory for results")
+    scoring.add_argument("--csv", action="store_true", help="Also export CSVs by analysis")
+    scoring.add_argument("--dry-run", action="store_true", help="Check inputs and report sizes")
+    inference = actions.add_parser(
         "infer", help="Predict, summarize and optionally retain hourly outputs", allow_abbrev=False
     )
     inference.add_argument("--release", required=True, help="Reference release or pinned manifest")
@@ -190,12 +208,54 @@ def _infer(args: argparse.Namespace) -> None:
     print(run.root / "manifest.json")
 
 
+def _evaluate(args: argparse.Namespace) -> None:
+    if args.action == "infer":
+        return _infer(args)
+    from .scoring import PredictionCollection, ScoringSuite, score
+    from .scoring.scoring import plan
+
+    if args.action == "inspect":
+        print(PredictionCollection.open(args.predictions).describe())
+        return
+    suite = ScoringSuite.from_yaml(args.suite) if args.suite else ScoringSuite.overview()
+    if args.action == "list":
+        if args.analysis:
+            if args.analysis not in suite.analyses:
+                raise ValueError(f"Unknown analysis {args.analysis}")
+            item = suite.analyses[args.analysis]
+            print(item.describe(args.analysis))
+        else:
+            print(f"{'Analysis':28} {'Series':12} {'Quantity':13} {'Grouping':26} Requires")
+            for key, item in suite.analyses.items():
+                print(f"{key:28} {item.series:12} {item.quantity:13} {item.grouping:26} summaries")
+        return
+    if not args.dry_run and (args.output is None or args.output.exists()):
+        raise ValueError("Use --output with a fresh directory")
+    suite = suite.select(
+        args.analyses, periods=args.periods, states=args.states, targets=args.targets
+    )
+    predictions = PredictionCollection.open(args.predictions)
+    if args.dry_run:
+        print(plan(predictions, predictions.select(args.models, args.variants), suite))
+        return
+    results = score(
+        predictions,
+        suite=suite,
+        models=args.models,
+        variants=args.variants,
+        progress=lambda text: print(text, file=sys.stderr, flush=True),
+    )
+    results.write(args.output, csv=args.csv)
+    print(f"{len(results.scores):,} score rows, {len(results.coverage):,} coverage rows")
+    print(args.output / "manifest.json")
+
+
 def main() -> None:
     parser = _parser()
     args = parser.parse_args()
     if args.command == "evaluate":
         try:
-            _infer(args)
+            _evaluate(args)
         except (ValueError, OSError, RuntimeError, ImportError, HTTPException) as error:
             parser.exit(1, f"btm evaluate {args.action}: {error}\n")
         return

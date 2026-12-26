@@ -1,0 +1,176 @@
+# Score saved annual predictions
+
+Use the directory produced by [full-year replay](annual-inference.md).
+Scoring reads local case indexes and numerical summaries. It requires no
+checkpoints, hourly prediction files, network connection or GPU. Run inference
+with summaries enabled. A directory containing a single completed run works,
+as does a collection of runs one or two directories below the supplied root,
+such as `runs/<location>/<variant>/manifest.json`.
+
+```sh
+btm evaluate inspect --predictions runs
+btm evaluate list --analysis hourly-accuracy
+btm evaluate score --predictions runs --dry-run
+btm evaluate score --predictions runs --output results/overview --csv
+```
+
+The built-in overview scores hourly accuracy separately for each period and
+state. Use a fresh output directory each time. The dry run checks the case
+indexes and the presence and size of selected summary files. Scoring verifies
+their SHA-256 digests against trusted local run manifests.
+
+## Choose the questions
+
+Save this example as `suite.yaml`. The defaults apply to each analysis
+unless that analysis sets its own value. Each name describes one grouping.
+An empty `group_by` pools the selection. Omitted targets select all seven.
+
+```yaml
+name: example
+version: 1
+defaults:
+  population: primary
+  metrics: [mae, rmse, r2, bias]
+  period_balance: current_future
+  weighting: [equal_hour, equal_climate_zone]
+analyses:
+  overall:
+    series: condition
+    quantity: hourly
+  by-zone:
+    series: condition
+    quantity: hourly
+    weighting: [equal_hour]
+    group_by: [climate_zone, period]
+  retrofit-peaks:
+    description: Change in independently timed annual peaks following the retrofit.
+    series: retrofit
+    quantity: peak_change
+    weighting: [equal_dwelling]
+    group_by: [period]
+```
+
+```sh
+btm evaluate list --suite suite.yaml
+btm evaluate list --suite suite.yaml --analysis retrofit-peaks
+btm evaluate score --predictions runs --suite suite.yaml --analyses overall by-zone \
+  --models GRU-EH-24-L --variants reset-25h reset-101h \
+  --targets net_electricity indoor_temperature --output results/gru
+```
+
+Use model IDs or short names. A selection without `--variants` reports every
+available cadence of each requested model separately. Filters intersect the
+suite. Periods are `current`, `mid` and `late`. States are `baseline` and
+`upgraded`. For a contrast, `periods` and `states` select the destination.
+The origin still participates in the subtraction. If the input only contains
+individual states, missing pairs cannot be reconstructed from separate runs.
+Keep a dwelling's selected conditions together when running inference.
+
+```python
+from building_timeseries_modeling.scoring import PredictionCollection, ScoringSuite, score
+
+runs = PredictionCollection.open("runs")
+suite = ScoringSuite.from_yaml("suite.yaml")
+result = score(runs, suite=suite, analyses=["overall"], targets=["net_electricity"])
+print(result.scores[["short_name", "variant", "weighting", "mae", "unit"]])
+result.write("results/electricity")
+```
+
+For notebook analyses, `score(runs, analyses=[analysis])` also accepts named
+`Analysis` objects using the same fields. The YAML loader validates known
+operations, rejects duplicate keys and never executes code from a suite.
+
+## What the observations measure
+
+| Series | Definition, destination minus origin for contrasts |
+| --- | --- |
+| `condition` | One physical state in one period |
+| `retrofit` | Upgraded minus baseline under identical operating weather |
+| `climate` | Mid or late minus current for the same physical state |
+| `combined` | Mid or late upgraded minus current baseline |
+
+Differences use matching local hour ends across both endpoints. The replay
+writer verifies the physical states, assignments and weather before forming
+these summaries. Cross-climate comparisons align calendar positions. Weather
+events can occur at different times in the two years.
+
+| Quantity | Observation |
+| --- | --- |
+| `hourly` | Each valid hour of the series in kW or °C |
+| `annual` | Sum of hourly power in kWh or mean temperature in °C |
+| `maximum`, `minimum` | Extremum of that series in kW or °C |
+| `peak_change` | For paired series, destination maximum minus origin maximum in kW or °C |
+
+For example, if the two reference peaks are 8 and 6 kW at different times,
+the reference retrofit peak change is −2 kW. Compute the predicted peak change
+independently. The maximum of the hourly retrofit series answers another
+question. All scalar quantities require all 8,760 matched hours. Hourly
+metrics use common valid hours. Inferred thermal zeros follow the reference
+view saved during inference.
+
+## Population and grouping
+
+* `primary` excludes every condition of a dwelling flagged `severe_home`.
+  Each analysis requires only its own available references and endpoints.
+* `complete_panel` additionally requires all six reference cases in the
+  prediction selection before applying analysis filters. Use a full replay
+  when selecting this population.
+* `all_available` includes the flagged dwellings for diagnostic comparisons.
+
+Eligible grouping dimensions are `period`, `state_kind`, `climate_zone`,
+`retrofit_family`, `product`, `construction_amy_id`, `upgrade`, `gcm` and
+`pathway`. These refer to the destination case. For example, a current
+condition has product AMY2018. Use `grouping` and `analysis` to select rows
+explicitly. A missing grouping value may describe an inapplicable attribute
+of a particular case.
+
+## Weighting and metrics
+
+Weights are normalized within each model, variant, target and reported group.
+
+1. With `current_future` (default), allocate half of the total weight to current
+   conditions and half to mid and late conditions together when both are
+   represented. A group containing just one of those two populations receives
+   its full weight. Mid and late share the future weight according to support.
+   Use `observed` to pool without period balancing.
+2. Within each part, `equal_hour` weights all matched hours equally.
+   For scalar quantities `equal_dwelling` shares mass equally among dwellings
+   and divides each dwelling's mass among its eligible scalar observations.
+3. `equal_climate_zone` gives each represented zone the same mass within each
+   part. Within each zone, apply the hourly or dwelling rule above. The
+   climate-zone selection describes the evaluation sample, not stock weights.
+
+For error prediction minus reference, `mae` and `bias` are the weighted means
+of absolute and signed errors. Positive bias indicates overprediction.
+`rmse` is the square root of the weighted mean squared error. `r2` is one
+minus weighted squared error divided by weighted reference variation about
+the pooled weighted mean. The calculation retains variation within and
+between series. A constant reference makes R² undefined. Empty support
+produces null metrics and zero counts.
+
+## Outputs
+
+* `scores.parquet` has one row per analysis, model, variant, target, weighting
+  and group with four metric columns. Unrequested metrics are null. Power and
+  temperature errors use the recorded unit, R² is dimensionless. The column
+  `current_weight` records the actual normalized share for current conditions.
+* `coverage.parquet` records support once across weightings. `n_predictions`
+  counts requested predicted series or contrasts. Subtract `n_unavailable`,
+  `n_quarantined`, `n_incomplete_panel` and `n_invalid_target` in that order
+  to obtain `n_series`. `n_inferred_zero` is a subset of scored series.
+  `n_observations` counts matched hours or eligible scalar values. Coverage
+  refers to the supplied prediction inventory. Check it before comparing
+  independently generated selections.
+* `specification.yaml` expands defaults and analysis filters. `manifest.json`
+  records selected configurations, checkpoint hashes, prediction manifest
+  hashes, the reference identity, package version and output checksums.
+* `--csv` also writes combined tables and a `csv/` directory containing
+  individual score and coverage files for each named analysis.
+
+Scoring combines location summaries for one configuration at a time. To
+compute quantities requiring chronological samples, select a configuration
+with retained hourly files via `PredictionCollection.runs_for` and use
+`AnnualRun.read` with matching [references](datasets.md). Examples include
+daily peaks, time since a recurrent reset and temperature exceedances. Those
+require explicit definitions of windows, thresholds or grouping and are
+outside the standard summary suite.

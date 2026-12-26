@@ -7,6 +7,9 @@ Release numbers use the [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Inspect and score saved annual runs with `btm evaluate inspect`, `list` and
+  `score`. Select named analyses in YAML and export pooled or grouped results
+  with support counts, weighting rules and prediction provenance.
 - Use `--checkpoints hourly-models-v1` for the 24 revised terminal predictors.
   Recorded replay resolves the registered manifest checksum and saves it with
   the run. Access to the S3 collection is required.
