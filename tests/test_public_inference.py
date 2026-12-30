@@ -22,8 +22,7 @@ from building_timeseries_modeling.resstock.sizing import WeatherSite
 EXAMPLE = Path(__file__).parent / "fixtures/single_building_year"
 
 
-@pytest.mark.parametrize("recurrent", [False, True])
-def test_short_period_matches_same_origin_across_chunks(tmp_path, recurrent):
+def _example(tmp_path, recurrent):
     spec = PredictorSpec(
         architecture=ArchitectureConfig(backbone=DenseStackConfig(widths=(16,))),
         targets=seven_targets(),
@@ -48,6 +47,12 @@ def test_short_period_matches_same_origin_across_chunks(tmp_path, recurrent):
     house = json.loads((EXAMPLE / "features.json").read_text())
     buildings = Buildings.from_frame(pd.DataFrame([house], index=pd.Index([37])), weather)
     schedules = buildings.schedules_from_frame(pd.read_parquet(EXAMPLE / "activities.parquet"))
+    return model, buildings, schedules
+
+
+@pytest.mark.parametrize("recurrent", [False, True])
+def test_short_period_matches_same_origin_across_chunks(tmp_path, recurrent):
+    model, buildings, schedules = _example(tmp_path, recurrent)
     full = model.predict(buildings, schedules, end="2018-01-04", chunk_hours=13)
     part = model.predict(
         buildings,
@@ -71,6 +76,40 @@ def test_short_period_matches_same_origin_across_chunks(tmp_path, recurrent):
         model.predict(buildings, schedules, start="2018-01-01 01:30")
     with pytest.raises(ValueError, match="nonempty"):
         model.predict(buildings, schedules, start="2018-01-04", end="2018-01-01")
+
+
+def test_gru_resets_follow_the_year_across_chunks_and_warmup_windows(tmp_path):
+    model, buildings, schedules = _example(tmp_path, True)
+
+    def predict(**kwargs):
+        return model.predict(buildings, schedules, end="2018-01-10", **kwargs).values
+
+    default = predict(chunk_hours=13)
+    continuous = predict(reset_every_hours=None)
+    torch.testing.assert_close(default[:, :101], continuous[:, :101], atol=2e-5, rtol=1e-5)
+    assert not torch.allclose(default[:, 101], continuous[:, 101])
+
+    # Starting cold at hour 96 still resets at hours 101 and 202.
+    short = predict(start="2018-01-05", warmup_hours=0, reset_every_hours=101)
+    torch.testing.assert_close(short[:, 5:], default[:, 101:], atol=2e-5, rtol=1e-5)
+    # Full warmup from the most recent reset recovers the annual slice.
+    replay = predict(start="2018-01-08", warmup_hours=None)
+    torch.testing.assert_close(replay, default[:, 168:], atol=2e-5, rtol=1e-5)
+    # A 25-hour cadence resets at hour 200, inside the 24-hour warmup for hour 204.
+    custom = predict(start="2018-01-09 12:00", reset_every_hours=25)
+    fresh = predict(start="2018-01-09 08:00", warmup_hours=0, reset_every_hours=None)
+    torch.testing.assert_close(custom, fresh[:, 4:], atol=2e-5, rtol=1e-5)
+
+    for invalid in (0, -1, 1.5, True):
+        with pytest.raises(ValueError, match="reset_every_hours"):
+            predict(reset_every_hours=invalid)
+
+
+def test_feedforward_ignores_reset_cadence(tmp_path):
+    model, buildings, schedules = _example(tmp_path, False)
+    default = model.predict(buildings, schedules, end="2018-01-06")
+    continuous = model.predict(buildings, schedules, end="2018-01-06", reset_every_hours=None)
+    torch.testing.assert_close(default.values, continuous.values)
 
 
 def test_trial_building_schedule_identity_and_coincidence():

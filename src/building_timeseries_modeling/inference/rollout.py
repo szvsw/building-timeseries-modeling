@@ -127,18 +127,24 @@ def _rollout(
     hours: int,
     chunk_hours: int,
     reset_every_hours: int | None = None,
+    *,
+    first_hour: int = 0,
 ) -> Tensor:
-    """Run the final hours of the supplied forcing with full history at each boundary."""
+    """Run the final hours of the forcing, starting at zero-based model hour first_hour."""
     x = batch.inputs
     overlap = predictor.network.history_steps - 4
     offset = x.dynamic.shape[1] - 4 * hours - overlap
     if offset < 0:
         raise ValueError("Insufficient forcing history")
     result = x.dynamic.new_empty((len(x.static), hours, len(predictor.outputs.spec.outputs)))
-    stride = reset_every_hours or hours
-    for segment in range(0, hours, stride):
+    segment = 0
+    while segment < hours:
         state = None
-        stop = min(segment + stride, hours)
+        stop = hours
+        if reset_every_hours is not None:
+            # A window can begin partway through a calendar-anchored reset interval.
+            age = (first_hour + segment) % reset_every_hours
+            stop = min(hours, segment + reset_every_hours - age)
         for start in range(segment, stop, chunk_hours):
             end = min(start + chunk_hours, stop)
             window = slice(offset + 4 * start, offset + 4 * end + overlap)
@@ -151,6 +157,7 @@ def _rollout(
                 state = forecast.state
             else:
                 result[:, start:end] = predict_sequence(predictor, data, steps=end - start)
+        segment = stop
     if not bool(torch.isfinite(result).all()):
         raise FloatingPointError("Nonfinite hourly prediction")
     return result
