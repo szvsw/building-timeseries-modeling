@@ -108,20 +108,34 @@ Use `Buildings.from_frame(facts, weather)` for complete canonical rows with supp
 
 ### Pairing schedules across requests
 
-Building IDs label predictions. Each schedule draw has a separate random stream, numbered from zero in request order by default. For a reordered or smaller population, pass the same seed and the IDs of the draws you want to repeat.
+**Keep the same households before and after an HVAC change.** Reuse one `Schedules` object. Suppose `east` and `west` in the inventory above identify two building footprints. Each stock trial samples the unknown characteristics of both homes. Within each trial, `realizations=2` gives each home two independent activity schedules.
 
 ```python
-from building_timeseries_modeling import Buildings
-
-# Two draws for each of two homes in a single trial.
-buildings = population.sample(2, seed=42).prepare(weather)
-both = buildings.schedules(seed=43, realizations=2, realization_ids=[11, 12, 21, 22])
-# Reproduce the second draw for the first home in a separate request.
-first = Buildings.from_frame(buildings.to_frame().iloc[:1], weather)
-paired = first.schedules(seed=43, realization_ids=[12])
+homes = stock.sample(trials=2, seed=42).prepare(weather)
+schedules = homes.schedules(seed=43, realizations=2)
+larger = homes.with_capacities(cooling_kw=1.25 * homes.cooling_capacity_kw)
+before = model.predict(homes, schedules, end="2018-01-02")
+after = model.predict(larger, schedules, end="2018-01-02")
+change_kw = after.electricity_kw - before.electricity_kw  # [trial, building, schedule, hour]
 ```
 
-Supply one flat sequence of unique nonnegative int64 IDs in trial, building, realization order. Use a fresh ID or seed for an independent draw. Identical traces require unchanged [schedule inputs](resstock-schedules.md#from-categorical-samples), including occupancy, equipment, location and ceiling-fan season.
+Each comparison uses the same draw on both sides. To vary behavior while holding the homes fixed, change the schedule seed. A second call with the same seed, inputs and order repeats the draws.
+
+**Replay a subset or reorder rows.** By default the generator numbers streams from zero in trial, building, realization order. Changing the row order or the number of realizations can shift those IDs. Keep the numbering from the full inventory when you want the same draws in a new request. For example, the second trial of `west` used IDs 6 and 7.
+
+```python
+import numpy as np
+from building_timeseries_modeling import Buildings
+
+rows = homes.to_frame()  # indexed by (trial, building)
+ids = pd.DataFrame(np.arange(len(rows) * 2).reshape(-1, 2), index=rows.index)
+selected = rows.loc[1].loc[["west"]]
+subset = Buildings.from_frame(selected, weather)
+keep = ids.loc[1].loc[selected.index]
+paired = subset.schedules(seed=43, realizations=2, realization_ids=keep.to_numpy().ravel())
+```
+
+For explicit IDs, supply one flat sequence of unique nonnegative int64 values per request. Retain your original IDs if you supplied them yourself. A GIS building ID alone would repeat across trials. Reusing a seed and ID preserves the random stream. Exact traces also depend on the [schedule inputs](resstock-schedules.md#from-categorical-samples), including occupant count, appliance and fan presence, state, location and ceiling-fan season. Heating and cooling capacities do not enter schedule generation.
 
 ## Time, state and units
 
