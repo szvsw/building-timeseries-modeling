@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 import torch
@@ -91,6 +92,10 @@ def test_inventory_sizing_and_schedule_replay(house, current):
     )
 
     schedules = homes.schedules(seed=43, realizations=2)
+    assert schedules.draw_ids.loc[(1, "a")].tolist() == [6, 7]
+    assert homes.schedules().draw_ids.loc[(1, "a")].tolist() == [3]
+    with pytest.raises(ValueError, match="8 nonnegative"):
+        homes.schedules(realizations=2, realization_ids=[11, 12, 21, 22])
     schedules.validate_for(resized)
     schedules.validate_for(edited)
     with pytest.raises(ValueError, match="belong"):
@@ -99,9 +104,40 @@ def test_inventory_sizing_and_schedule_replay(house, current):
     a = next(schedules.batches(batch_size=3))
     b = next(schedules.batches(batch_size=2))
     assert a.building_rows.tolist() == [0, 0, 1]
+    assert a.realization_ids.tolist() == [0, 1, 2]
     assert torch.equal(a.fractions[:2], b.fractions)
     assert not torch.equal(a.fractions[0], a.fractions[1])
     torch.testing.assert_close(a.annual_means[:2], b.annual_means, equal_nan=True)
+
+
+def test_explicit_schedule_ids_follow_draws_across_reordered_subsets(house, current):
+    pytest.importorskip("numba")
+    rows = pd.DataFrame([house] * 3, index=pd.Index(["a", "b", "c"]))
+    rows["in.state"] = "SC"
+    rows["in.occupants"] = ["1", "2", "3"]
+    homes = Buildings.from_frame(rows, current)
+    ids = np.array([11, 12, 21, 22, 31, 32])
+    schedules = homes.schedules(seed=43, realizations=2, realization_ids=ids)
+    ids[:] = 0  # The caller can reuse its input buffer before generation.
+    batch = next(schedules.batches())
+    assert batch.realization_ids.tolist() == [11, 12, 21, 22, 31, 32]
+    assert not torch.equal(batch.fractions[0], batch.fractions[1])
+
+    subset = Buildings.from_frame(rows.loc[["c", "a"]], current)
+    saved = schedules.draw_ids
+    replay = subset.schedules(seed=43, realization_ids=[saved.loc["c", 0], saved.loc["a", 1]])
+    saved.iloc[0, 0] = 99
+    assert schedules.draw_ids.loc["a", 0] == 11
+    fractions = torch.cat([b.fractions for b in replay.batches(batch_size=1)])
+    assert torch.equal(fractions, batch.fractions[[4, 1]])
+    assert subset.building_ids.tolist() == ["c", "a"]
+
+
+def test_invalid_schedule_ids_fail_before_generation(house, current):
+    homes = Buildings.from_frame(pd.DataFrame([house] * 2), current)
+    for ids in ([1], [[1, 2]], [1, 1], [-1, 0], [0, 2**63], [1.5, 2.5]):
+        with pytest.raises(ValueError, match=r"(?i)realization IDs"):
+            homes.schedules(realization_ids=ids)
 
 
 def test_outage_policy(house, current):
@@ -140,6 +176,8 @@ def test_supplied_year_is_already_in_local_standard_time(house, current):
     homes = Buildings.from_frame(pd.DataFrame([house]), current)
     frame = pd.read_parquet(EXAMPLE / "activities.parquet")
     schedules = homes.schedules_from_frame(frame)
+    with pytest.raises(ValueError, match="no random draw"):
+        _ = schedules.draw_ids
     batch = next(schedules.batches())
     assert batch.clock == schedules.clock == "local_standard"
     assert batch.annual_event_counts.isnan().all()

@@ -106,6 +106,37 @@ An operating-weather change retains the installed capacities, construction clima
 
 Use `Buildings.from_frame(facts, weather)` for complete canonical rows with supplied capacities and descriptors. For a single home, `buildings.schedules_from_frame(activities)` accepts a complete, already played local-standard activity table with interval-ending quarter hours. See the [activity fixture](../tests/fixtures/single_building_year/activities.parquet) for the columns. Generated schedules retain their own full-year normalization and apply daylight-saving playback once.
 
+### Pairing schedules across requests
+
+**Keep the same households before and after an HVAC change.** Reuse one `Schedules` object. Suppose `east` and `west` in the inventory above identify two building footprints. Each stock trial samples the unknown characteristics of both homes. Within each trial, `realizations=2` gives each home two independent activity schedules.
+
+```python
+homes = stock.sample(trials=2, seed=42).prepare(weather)
+schedules = homes.schedules(seed=43, realizations=2)
+larger = homes.with_capacities(cooling_kw=1.25 * homes.cooling_capacity_kw)
+before = model.predict(homes, schedules, end="2018-01-02")
+after = model.predict(larger, schedules, end="2018-01-02")
+change_kw = after.electricity_kw - before.electricity_kw  # [trial, building, schedule, hour]
+```
+
+Each draw includes an entire year of joint household activities, including occupancy, lighting and appliance use. Two stock trials and two draws per home give four predictions per footprint for each weather file. Each comparison uses the same draw on both sides. To vary behavior while holding the homes fixed, change the schedule seed. A second call with the same seed, inputs and order repeats the draws.
+
+**Replay a subset or reorder rows.** By default the generator numbers streams from zero in trial, building, realization order. Changing the row order or the number of realizations can shift those IDs. Keep the numbering from the full inventory when you want the same draws in a new request. For example, the second trial of `west` used IDs 6 and 7.
+
+```python
+from building_timeseries_modeling import Buildings
+
+rows = homes.to_frame()  # indexed by (trial, building)
+selected = rows.loc[1].loc[["west"]]
+subset = Buildings.from_frame(selected, weather)
+keep = schedules.draw_ids.loc[1].loc[selected.index]
+paired = subset.schedules(seed=43, realizations=2, realization_ids=keep.to_numpy().ravel())
+```
+
+Even with one realization per home, moving a row changes its default ID. In this inventory, `homes.schedules(seed=43).draw_ids.loc[(1, "west"), 0]` is 3. A fresh one-row request would start at 0. Use the original seed and ID 3 to reproduce that household's activities. Inspecting `draw_ids` does not generate any activities.
+
+For explicit IDs, supply one flat sequence of unique nonnegative int64 values per request. Retain your original IDs if you supplied them yourself. A GIS building ID alone would repeat across trials. Reusing a seed and ID preserves the random stream. Exact traces also depend on the [schedule inputs](resstock-schedules.md#from-categorical-samples), including occupant count, appliance and fan presence, state, location and ceiling-fan season. Heating and cooling capacities do not enter schedule generation.
+
 ## Time, state and units
 
 Predictions use the fixed 2018 local-standard calendar. An EPW must provide one complete non-leap year. Source years may vary. The library checks ordered months, days, hours, weather values and the site's UTC offset against ResStock county clocks. The model applies its 2018 daylight-saving schedule to household behavior and controls. Weather and output timestamps stay on local standard time.

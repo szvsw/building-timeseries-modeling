@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import pandas as pd
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 
 from ..ml.thermal import BTUH_TO_KW
@@ -139,16 +140,20 @@ class Buildings:
         """Copy of the canonical rows in flat trial-major order, ready for compilation."""
         return self._frame.copy()
 
-    def to_frame(self) -> pd.DataFrame:
-        """Inspect resolved facts with the original building IDs and trial labels."""
-        rows = self.frame
-        rows.index = (
+    @property
+    def _row_index(self) -> pd.Index:
+        return (
             self.building_ids
             if self.trials is None
             else pd.MultiIndex.from_product(
                 [range(self.trials), self.building_ids], names=["trial", "building"]
             )
         )
+
+    def to_frame(self) -> pd.DataFrame:
+        """Inspect resolved facts with the original building IDs and trial labels."""
+        rows = self.frame
+        rows.index = self._row_index
         return rows
 
     def resize_hvac(self, *, weather: Weather) -> Buildings:
@@ -243,9 +248,24 @@ class Buildings:
             write(_HEATING, changed_heating, 1000 * total)
         return replace(self, _frame=rows)
 
-    def schedules(self, *, seed: int = 43, realizations: int = 1) -> Schedules:
-        """Prepare repeatable joint household schedules, one or more per dwelling."""
-        return Schedules.generate(self, seed=seed, realizations=realizations)
+    def schedules(
+        self,
+        *,
+        seed: int = 43,
+        realizations: int = 1,
+        realization_ids: ArrayLike | None = None,
+    ) -> Schedules:
+        """Prepare one or more joint household schedules per dwelling per trial.
+
+        Random streams default to consecutive IDs starting at zero. To preserve
+        draws when reordering or splitting a population, supply a flat sequence
+        of unique nonnegative int64 IDs in trial, building, realization order.
+        The same seed, ID and schedule inputs reproduce a draw across calls.
+        Inspect schedules.draw_ids for the assigned IDs by trial and building.
+        """
+        return Schedules.generate(
+            self, seed=seed, realizations=realizations, realization_ids=realization_ids
+        )
 
     def schedules_from_frame(self, activities: pd.DataFrame) -> Schedules:
         """Bind one complete year of local-standard quarter-hourly activities to a home."""
