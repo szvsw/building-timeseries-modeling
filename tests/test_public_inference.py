@@ -112,6 +112,37 @@ def test_feedforward_ignores_reset_cadence(tmp_path):
     torch.testing.assert_close(default.values, continuous.values)
 
 
+@pytest.mark.parametrize("recurrent", [False, True])
+def test_weather_scenarios_replay_independent_operating_histories(tmp_path, recurrent):
+    model, buildings, schedules = _example(tmp_path, recurrent)
+    original = buildings.weather
+    changed = original.hourly.clone()
+    changed[..., 0] += 6
+    changed[..., 3:] *= 0.75
+    warm = Weather(changed, original.site, original.utc_offset_hours)
+    # Include pre-year forcing, state warmup and a reset inside the prediction.
+    start, end = "2018-01-01 12:00", "2018-01-06"
+    scenarios = {2050: warm, 2020: original, 2051: warm}
+    results = model.predict_weather_scenarios(
+        buildings, schedules, scenarios, start=start, end=end, boundary="periodic", chunk_hours=17
+    )
+    assert list(results) == list(scenarios)
+    for year, weather in scenarios.items():
+        expected = model.predict(
+            buildings, schedules, weather, start=start, end=end, boundary="periodic", chunk_hours=17
+        )
+        assert results[year].time.equals(expected.time)
+        torch.testing.assert_close(results[year].values, expected.values)
+    assert not torch.equal(results[2020].values, results[2050].values)
+    assert results[2051].values.data_ptr() != results[2050].values.data_ptr()
+    with pytest.raises(ValueError, match="at least one"):
+        model.predict_weather_scenarios(buildings, schedules, {})
+    with pytest.raises(ValueError, match="UTC offset"):
+        model.predict_weather_scenarios(
+            buildings, schedules, {"ok": original, "wrong": Weather(changed, original.site, -6)}
+        )
+
+
 def test_trial_building_schedule_identity_and_coincidence():
     raw = torch.arange(12 * 4 * 7).reshape(12, 4, 7).float()
     times = pd.date_range("2018-01-01", periods=4, freq="h")

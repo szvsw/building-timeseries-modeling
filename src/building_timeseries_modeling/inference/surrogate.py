@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -20,7 +21,7 @@ from ..ml.prediction import Predictor, seven_targets
 from ..resstock.calendar import calendar_context
 from ..resstock.encoding import CompiledStatic
 from ..resstock.expansion import Activities
-from ..resstock.physical import MODEL_CHANNELS
+from ..resstock.physical import MODEL_CHANNELS, WEATHER_CHANNELS
 from ..resstock.preparation import ConstructionClimate
 from ..resstock.schedules import ScheduleBatch
 from .buildings import Buildings
@@ -108,7 +109,6 @@ class Surrogate:
             raise ValueError("Expected the seven hourly ResStock outputs and physical inputs")
         return cls(predictor, spec)
 
-    @torch.inference_mode()
     def predict(
         self,
         buildings: Buildings,
@@ -136,9 +136,50 @@ class Surrogate:
         Reduce batch_size or chunk_hours to limit intermediate memory. The full
         output remains on the model device.
         """
+        return self.predict_weather_scenarios(
+            buildings,
+            schedules,
+            {"single": buildings.weather if weather is None else weather},
+            start=start,
+            end=end,
+            warmup_hours=warmup_hours,
+            reset_every_hours=reset_every_hours,
+            boundary=boundary,
+            batch_size=batch_size,
+            chunk_hours=chunk_hours,
+        )["single"]
+
+    @torch.inference_mode()
+    def predict_weather_scenarios[K](
+        self,
+        buildings: Buildings,
+        schedules: Schedules,
+        weather_by_name: Mapping[K, Weather],
+        *,
+        start: Date = "2018-01-01",
+        end: Date = "2019-01-01",
+        warmup_hours: int | None = 24,
+        reset_every_hours: int | None = 101,
+        boundary: Boundary = "repeat",
+        batch_size: int | None = None,
+        chunk_hours: int = 512,
+    ) -> dict[K, Predictions]:
+        """Predict the same buildings and activities under each named operating climate.
+
+        All scenarios use the interval, local clock and rollout options of predict().
+        Weather must share the buildings' UTC offset. Only the six weather series
+        change. Location, sizing, schedule inputs and controls stay anchored to
+        the prepared buildings. Each rollout has its own history and GRU state.
+
+        Physical inputs are shared within each batch. Each key gets a separate
+        Predictions object on the model device. For large inventories, split
+        requests to bound total result memory across all scenarios.
+        """
         schedules.validate_for(buildings)
-        weather = buildings.weather if weather is None else weather
-        if weather.utc_offset_hours != buildings.weather.utc_offset_hours:
+        if not weather_by_name:
+            raise ValueError("Provide at least one operating weather scenario")
+        offset = buildings.weather.utc_offset_hours
+        if any(w.utc_offset_hours != offset for w in weather_by_name.values()):
             raise ValueError("Operating weather and buildings require the same UTC offset")
         first, stop = _hour(start), _hour(end)
         if not 0 <= first < stop <= 8760:
@@ -182,32 +223,42 @@ class Surrogate:
             for name in ("dst_start_day", "dst_end_day")
         }
         daily = construction.daily_temperature_c.to(device)
-        forcing = _forcing(weather, boundary, device)
+        forcings = {key: _forcing(w, boundary, device) for key, w in weather_by_name.items()}
+        initial = next(iter(forcings.values()))
         count = len(rows) * schedules.realizations
-        values = forcing.new_empty((count, stop - first, 7))
+        values = {key: initial.new_empty((count, stop - first, 7)) for key in forcings}
         done = 0
         for draws in schedules.batches(batch_size=batch_size):
-            batch = _expand(static, draws.to(device), quarters, clock, daily, forcing)
-            # Match annual GRU replay precision on CUDA, including for short windows.
-            with _ieee(device) if recurrent else nullcontext():
-                output = _rollout(
-                    self.predictor,
-                    batch,
-                    stop - begin,
-                    chunk_hours,
-                    reset_every_hours,
-                    first_hour=begin,
-                )
-            values[done : done + len(output)] = output[:, warmup:]
-            done += len(output)
+            batch = _expand(static, draws.to(device), quarters, clock, daily, initial)
+            size = len(draws.building_rows)
+            for i, (key, forcing) in enumerate(forcings.items()):
+                if i:
+                    # This batch owns the buffer. Replace the entire weather history
+                    # including lead-in and warmup, preserving all physical channels.
+                    batch.inputs.dynamic[..., : len(WEATHER_CHANNELS)].copy_(forcing[quarters])
+                with _ieee(device) if recurrent else nullcontext():
+                    output = _rollout(
+                        self.predictor,
+                        batch,
+                        stop - begin,
+                        chunk_hours,
+                        reset_every_hours,
+                        first_hour=begin,
+                    )
+                values[key][done : done + size] = output[:, warmup:]
+            done += size
         if done != count:
             raise RuntimeError("Schedule count does not match the requested dwellings")
 
-        return Predictions(
-            values,
-            pd.date_range(_ORIGIN + first * _HOUR, periods=stop - first, freq="h", name="hour"),
-            weather.utc_offset_hours,
-            buildings.building_ids,
-            buildings.trials,
-            schedules.realizations,
-        )
+        time = pd.date_range(_ORIGIN + first * _HOUR, periods=stop - first, freq="h", name="hour")
+        return {
+            key: Predictions(
+                result,
+                time,
+                offset,
+                buildings.building_ids,
+                buildings.trials,
+                schedules.realizations,
+            )
+            for key, result in values.items()
+        }
