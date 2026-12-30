@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -24,7 +25,7 @@ from ..resstock.preparation import ConstructionClimate
 from ..resstock.schedules import ScheduleBatch
 from .buildings import Buildings
 from .results import Predictions
-from .rollout import _quarter_weather, _rollout
+from .rollout import _ieee, _quarter_weather, _rollout
 from .schedules import Schedules
 from .weather import Weather
 
@@ -117,17 +118,20 @@ class Surrogate:
         start: Date = "2018-01-01",
         end: Date = "2019-01-01",
         warmup_hours: int | None = 24,
+        reset_every_hours: int | None = 101,
         boundary: Boundary = "repeat",
         batch_size: int | None = None,
         chunk_hours: int = 512,
     ) -> Predictions:
         """Predict [start, end) on the fixed 2018 local-standard clock.
 
-        Operating weather defaults to the building's reference weather. GRUs
-        warm up on actual preceding hours, clipped to January 1. Forcing before
-        January 1 repeats the first day unless boundary="periodic" is selected.
-        Set warmup_hours=None to advance the GRU from January 1, matching
-        the annual initialization. A finite warmup can give different results.
+        Operating weather defaults to the building's reference weather. Forcing
+        before January 1 repeats the first day unless boundary="periodic" is selected.
+        GRUs start cold at zero-based hours 0, 101, 202, ... by default. Set
+        reset_every_hours=None for continuous state. Resets preserve forcing history.
+        GRU warmup uses up to 24 preceding hours since the last reset or January 1.
+        Set warmup_hours=None to match an annual run with the same reset policy.
+        Feedforward models ignore both settings.
         Each batch holds up to 128 schedule realizations on CUDA or 32 on CPU.
         Reduce batch_size or chunk_hours to limit intermediate memory. The full
         output remains on the model device.
@@ -145,6 +149,10 @@ class Surrogate:
             warmup_hours = first
         if type(warmup_hours) is not int or warmup_hours < 0:
             raise ValueError("warmup_hours must be a nonnegative integer or None")
+        if reset_every_hours is not None and (
+            type(reset_every_hours) is not int or reset_every_hours < 1
+        ):
+            raise ValueError("reset_every_hours must be a positive integer or None")
         device = self.predictor.outputs.scale.device
         if batch_size is None:
             batch_size = 128 if device.type == "cuda" else 32
@@ -152,7 +160,11 @@ class Surrogate:
             raise ValueError("batch_size and chunk_hours must be positive integers")
 
         recurrent = isinstance(self.predictor, AutoregressivePredictor)
-        warmup = min(first, warmup_hours) if recurrent else 0
+        if not recurrent:
+            reset_every_hours = None
+        # Earlier state cannot affect the output after the most recent reset.
+        available = first if reset_every_hours is None else first % reset_every_hours
+        warmup = min(available, warmup_hours) if recurrent else 0
         begin = first - warmup
         # The first hourly mean ends at quarter 3. H97 starts 93 quarters before midnight.
         q = torch.arange(4 * begin + 4 - self.spec.history_steps, 4 * stop, device=device)
@@ -176,7 +188,16 @@ class Surrogate:
         done = 0
         for draws in schedules.batches(batch_size=batch_size):
             batch = _expand(static, draws.to(device), quarters, clock, daily, forcing)
-            output = _rollout(self.predictor, batch, stop - begin, chunk_hours)
+            # Match annual GRU replay precision on CUDA, including for short windows.
+            with _ieee(device) if recurrent else nullcontext():
+                output = _rollout(
+                    self.predictor,
+                    batch,
+                    stop - begin,
+                    chunk_hours,
+                    reset_every_hours,
+                    first_hour=begin,
+                )
             values[done : done + len(output)] = output[:, warmup:]
             done += len(output)
         if done != count:

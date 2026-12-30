@@ -112,7 +112,8 @@ Predictions use the fixed 2018 local-standard calendar. An EPW must provide one 
 
 - `start` is inclusive and `end` exclusive, on whole hours. `time[0]` at midnight labels the mean over midnight to 01:00. `interval_ends` gives the other convention.
 - All models gather the preceding quarter-hour inputs they require. Missing pre-year forcing repeats January 1 by default. Use `boundary="periodic"` to wrap to December instead.
-- A short recurrent run uses 24 hours of preceding state warmup by default, clipped at January 1. Results can differ substantially from slicing a continuous annual run. Use `warmup_hours=None` to advance from January 1, or `0` to start at the requested hour. Internal chunks preserve state.
+- `Surrogate.predict()` resets GRU state every 101 hours by default, starting at midnight on January 1. Set `reset_every_hours` to a positive integer to change the interval or `None` for continuous state. Resets preserve weather and activity history. The reset clock stays fixed when you change the requested window or chunk size.
+- A short GRU run uses up to 24 preceding hours of state warmup, starting no earlier than the last reset or January 1. Use `warmup_hours=None` to match a slice of the annual prediction with the same reset settings, or `0` to start cold at the requested hour. Feedforward models ignore both settings.
 - Power outputs are hourly means in kW. Summing over complete hours yields kWh. Delivered heating and cooling are thermal loads. Indoor temperature is in °C. Raw model outputs are retained, including small negative estimates.
 - A second schedule realization adds a schedule axis before the hour. Repeated schedules for a single dwelling have dimensions `(schedule, hour)`. Stock trials keep both trial and building axes. Sum simultaneous demand over buildings within each trial. Summarize alternative realizations separately.
 
