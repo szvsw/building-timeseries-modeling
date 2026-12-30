@@ -115,7 +115,8 @@ cases = model.predict_weather_scenarios(
     buildings, schedules, {"reference": weather, "alternative": other}
 )
 for name, result in cases.items():
-    print(name, result.electricity_kw.sum(dim=-2).amax(dim=-1))  # peak kW per trial
+    total_kw = result.electricity_kw.sum(dim=result.dims.index("building"))
+    print(name, total_kw.amax(dim=-1))  # peak kW per trial and schedule draw
 ```
 
 Each result matches an individual `predict` call with the same options. All keys share the same time window and standard UTC offset. Use files appropriate to the site. Changing weather supplies six new hourly series and their history. It does not relocate the homes, resize equipment, or recalculate the reference climate used for schedules and controls. Each scenario starts its own recurrent state.
