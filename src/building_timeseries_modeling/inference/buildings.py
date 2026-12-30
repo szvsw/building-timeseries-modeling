@@ -140,16 +140,20 @@ class Buildings:
         """Copy of the canonical rows in flat trial-major order, ready for compilation."""
         return self._frame.copy()
 
-    def to_frame(self) -> pd.DataFrame:
-        """Inspect resolved facts with the original building IDs and trial labels."""
-        rows = self.frame
-        rows.index = (
+    @property
+    def _row_index(self) -> pd.Index:
+        return (
             self.building_ids
             if self.trials is None
             else pd.MultiIndex.from_product(
                 [range(self.trials), self.building_ids], names=["trial", "building"]
             )
         )
+
+    def to_frame(self) -> pd.DataFrame:
+        """Inspect resolved facts with the original building IDs and trial labels."""
+        rows = self.frame
+        rows.index = self._row_index
         return rows
 
     def resize_hvac(self, *, weather: Weather) -> Buildings:
@@ -257,7 +261,7 @@ class Buildings:
         draws when reordering or splitting a population, supply a flat sequence
         of unique nonnegative int64 IDs in trial, building, realization order.
         The same seed, ID and schedule inputs reproduce a draw across calls.
-        Building IDs label predictions independently of schedule draws.
+        Inspect schedules.draw_ids for the assigned IDs by trial and building.
         """
         return Schedules.generate(
             self, seed=seed, realizations=realizations, realization_ids=realization_ids

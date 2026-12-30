@@ -71,6 +71,28 @@ class Schedules:
     seed: int | None
     realizations: int
     _realization_ids: NDArray[np.int64] | None = field(default=None, repr=False)
+    _index: pd.Index | None = field(default=None, repr=False)
+
+    @property
+    def draw_ids(self) -> pd.DataFrame:
+        """Random stream IDs per building row and realization, without generating activities.
+
+        Rows match buildings.to_frame(). Select rows in the new request order
+        and flatten their values to pass to buildings.schedules(realization_ids=...).
+        Supplied activity traces have no random draws.
+        """
+        if self._index is None:
+            raise ValueError("Supplied activities have no random draw IDs")
+        ids = self._realization_ids
+        if ids is None:
+            ids = np.arange(len(self._index) * self.realizations, dtype=np.int64)
+        else:
+            ids = ids.copy()
+        return pd.DataFrame(
+            ids.reshape(-1, self.realizations),
+            index=self._index,
+            columns=pd.RangeIndex(self.realizations, name="schedule"),
+        )
 
     @classmethod
     def generate(
@@ -101,7 +123,7 @@ class Schedules:
             _schedule_options(buildings._frame),
             locations=location,
         )
-        return cls(buildings._households, generator, seed, realizations, ids)
+        return cls(buildings._households, generator, seed, realizations, ids, buildings._row_index)
 
     @classmethod
     def from_frame(cls, buildings: Buildings, activities: pd.DataFrame) -> Schedules:
