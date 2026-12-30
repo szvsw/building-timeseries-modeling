@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 import pandas as pd
 import torch
+from numpy.typing import ArrayLike, NDArray
 
 from ..assets import schedule_directory
 from ..resstock.encoding import CategorySpec
@@ -22,6 +23,7 @@ from ..resstock.schedules import (
     ScheduleWindow,
     WindowSlice,
 )
+from ..resstock.schedules.generator import _realization_ids
 from ..resstock.static_state import _source
 from ..resstock.weather import monthly_mean_temperature
 
@@ -68,13 +70,24 @@ class Schedules:
     _source: ScheduleGenerator | ScheduleBatch = field(repr=False)
     seed: int | None
     realizations: int
+    _realization_ids: NDArray[np.int64] | None = field(default=None, repr=False)
 
     @classmethod
-    def generate(cls, buildings: Buildings, *, seed: int, realizations: int) -> Schedules:
+    def generate(
+        cls,
+        buildings: Buildings,
+        *,
+        seed: int,
+        realizations: int,
+        realization_ids: ArrayLike | None = None,
+    ) -> Schedules:
         if type(seed) is not int or not 0 <= seed < 2**64:
             raise ValueError("seed must be an unsigned 64-bit integer")
         if type(realizations) is not int or realizations <= 0:
             raise ValueError("realizations must be a positive integer")
+        ids = None
+        if realization_ids is not None:
+            ids = _realization_ids(realization_ids, len(buildings._frame) * realizations)
         weather = buildings.weather
         monthly = monthly_mean_temperature(weather.hourly[..., 0])
         location = ScheduleLocation(
@@ -88,7 +101,7 @@ class Schedules:
             _schedule_options(buildings._frame),
             locations=location,
         )
-        return cls(buildings._households, generator, seed, realizations)
+        return cls(buildings._households, generator, seed, realizations, ids)
 
     @classmethod
     def from_frame(cls, buildings: Buildings, activities: pd.DataFrame) -> Schedules:
@@ -141,5 +154,8 @@ class Schedules:
         else:
             assert self.seed is not None
             yield from self._source.batches(
-                samples_per_building=self.realizations, seed=self.seed, batch_size=batch_size
+                samples_per_building=self.realizations,
+                seed=self.seed,
+                realization_ids=self._realization_ids,
+                batch_size=batch_size,
             )

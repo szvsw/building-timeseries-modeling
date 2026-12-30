@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 
 from ..sampling import SampleBatch
 from .inputs import buildings_from_samples
@@ -22,6 +22,21 @@ from .models import (
     WindowSlice,
 )
 from .resources import ScheduleResources
+
+
+def _realization_ids(values: ArrayLike, count: int) -> NDArray[np.int64]:
+    """Validate and copy explicit random-stream IDs in request order."""
+    supplied = np.asarray(values)
+    if (
+        supplied.dtype.kind not in "iu"
+        or supplied.shape != (count,)
+        or (supplied < 0).any()
+        or (supplied > np.iinfo(np.int64).max).any()
+    ):
+        raise ValueError(f"Expected a flat array of {count} nonnegative int64 realization IDs")
+    if len(np.unique(supplied)) != count:
+        raise ValueError("Realization IDs must be unique within a request")
+    return supplied.astype(np.int64)
 
 
 class ScheduleGenerator:
@@ -123,17 +138,7 @@ class ScheduleGenerator:
         if realization_ids is None:
             identities = np.arange(count, dtype=np.int64)
         else:
-            supplied = np.asarray(realization_ids)
-            if (
-                supplied.dtype.kind not in "iu"
-                or supplied.shape != (count,)
-                or (supplied < 0).any()
-                or (supplied > np.iinfo(np.int64).max).any()
-            ):
-                raise ValueError("Provide one nonnegative int64 realization ID per requested row")
-            identities = supplied.astype(np.int64)
-        if len(np.unique(identities)) != count:
-            raise ValueError("Realization IDs must be unique within a request")
+            identities = _realization_ids(realization_ids, count)
         selections = (
             tuple(windows) if windows is not None else (ScheduleWindow("2018-01-01", "2019-01-01"),)
         )

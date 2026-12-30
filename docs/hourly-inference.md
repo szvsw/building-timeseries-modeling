@@ -106,6 +106,23 @@ An operating-weather change retains the installed capacities, construction clima
 
 Use `Buildings.from_frame(facts, weather)` for complete canonical rows with supplied capacities and descriptors. For a single home, `buildings.schedules_from_frame(activities)` accepts a complete, already played local-standard activity table with interval-ending quarter hours. See the [activity fixture](../tests/fixtures/single_building_year/activities.parquet) for the columns. Generated schedules retain their own full-year normalization and apply daylight-saving playback once.
 
+### Pairing schedules across requests
+
+Building IDs label predictions. Each schedule draw has a separate random stream, numbered from zero in request order by default. For a reordered or smaller population, pass the same seed and the IDs of the draws you want to repeat.
+
+```python
+from building_timeseries_modeling import Buildings
+
+# Two draws for each of two homes in a single trial.
+buildings = population.sample(2, seed=42).prepare(weather)
+both = buildings.schedules(seed=43, realizations=2, realization_ids=[11, 12, 21, 22])
+# Reproduce the second draw for the first home in a separate request.
+first = Buildings.from_frame(buildings.to_frame().iloc[:1], weather)
+paired = first.schedules(seed=43, realization_ids=[12])
+```
+
+Supply one flat sequence of unique nonnegative int64 IDs in trial, building, realization order. Use a fresh ID or seed for an independent draw. Identical traces require unchanged [schedule inputs](resstock-schedules.md#from-categorical-samples), including occupancy, equipment, location and ceiling-fan season.
+
 ## Time, state and units
 
 Predictions use the fixed 2018 local-standard calendar. An EPW must provide one complete non-leap year. Source years may vary. The library checks ordered months, days, hours, weather values and the site's UTC offset against ResStock county clocks. The model applies its 2018 daylight-saving schedule to household behavior and controls. Weather and output timestamps stay on local standard time.
