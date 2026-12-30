@@ -106,6 +106,22 @@ An operating-weather change retains the installed capacities, construction clima
 
 Use `Buildings.from_frame(facts, weather)` for complete canonical rows with supplied capacities and descriptors. For a single home, `buildings.schedules_from_frame(activities)` accepts a complete, already played local-standard activity table with interval-ending quarter hours. See the [activity fixture](../tests/fixtures/single_building_year/activities.parquet) for the columns. Generated schedules retain their own full-year normalization and apply daylight-saving playback once.
 
+### Comparing operating weather
+
+Prepare the homes once with the weather used for equipment sizing. To compare operating climates for those same homes, pass a mapping of names or years to weather files.
+
+```python
+cases = model.predict_weather_scenarios(
+    buildings, schedules, {"reference": weather, "alternative": other}
+)
+for name, result in cases.items():
+    print(name, result.electricity_kw.sum(dim=-2).amax(dim=-1))  # peak kW per trial
+```
+
+Each result matches an individual `predict` call with the same options. All keys share the same time window and standard UTC offset. Use files appropriate to the site. Changing weather supplies six new hourly series and their history. It does not relocate the homes, resize equipment, or recalculate the reference climate used for schedules and controls. Each scenario starts its own recurrent state.
+
+The method generates activities and expands physical inputs once per batch. All results remain on the model device together. Five full years for 1,000 homes with one schedule each use about 1.14 GiB for the seven output channels alone. Split large inventories into requests and preserve the schedule draws as shown below.
+
 ### Pairing schedules across requests
 
 **Keep the same households before and after an HVAC change.** Reuse one `Schedules` object. Suppose `east` and `west` in the inventory above identify two building footprints. Each stock trial samples the unknown characteristics of both homes. Within each trial, `realizations=2` gives each home two independent activity schedules.
